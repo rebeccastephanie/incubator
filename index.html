@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shaker Incubator Planner</title>
+<style>
+:root{--rh:30px}
+*{box-sizing:border-box}
+body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;height:100vh}
+#bar{padding:8px 12px;background:#222;color:#fff;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#bar button{padding:4px 10px;cursor:pointer}
+.chip{padding:2px 8px;border-radius:4px;color:#000;font-size:12px;margin-right:2px}
+#wrap{flex:1;overflow:auto;position:relative}
+#t{border-collapse:separate;border-spacing:0;table-layout:fixed}
+th,td{height:var(--rh);padding:0;white-space:nowrap;border-right:1px solid #ddd;border-bottom:1px solid #eee;background:#fff}
+thead th{position:sticky;top:0;z-index:4;background:#000;color:#fff;text-align:center}
+thead th.corner{left:0;z-index:6;text-align:right;padding-right:6px}
+td.c1,td.c2,td.c3{position:sticky;z-index:2;background:#fff}
+td.c1{left:0}td.c2{left:46px;font-style:italic;padding-left:4px}td.c3{left:130px;font-weight:600;padding-left:4px;border-right:2px solid #555}
+td.wkc{text-align:center;font-weight:700;border-right:1px solid #ccc}
+td.wkc span{writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px}
+tr.wkstart td{border-top:2px solid #000}
+tr.today td.c2,tr.today td.c3{background:#ffe97a}
+td.fc{position:relative;font-size:11px;overflow:hidden;cursor:pointer}
+td.fc:hover{outline:2px solid #06c;outline-offset:-2px}
+td.blk{cursor:not-allowed}
+td.fc i{font-style:normal;position:absolute;white-space:nowrap}
+.tl{left:3px;top:1px;max-width:96%;overflow:hidden}.br{right:3px;bottom:1px;max-width:96%;overflow:hidden}
+dialog{border:1px solid #888;border-radius:8px;padding:16px;max-height:92vh;overflow:auto}
+dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;padding:3px}
+.item{border:1px solid #ddd;margin:6px 0;padding:6px;border-radius:4px;font-size:13px}
+.act{margin-top:6px}.act select,.act input{width:auto;max-width:100%}
+.warn{background:#fff3cd;padding:6px;margin:6px 0;border-radius:4px;font-size:13px}
+#err{color:#c00;min-height:1.2em;margin:4px 0}
+.ht{table-layout:auto;border-collapse:collapse}.ht td,.ht th{border:1px solid #ccc;padding:2px 6px;height:auto}
+</style>
+</head>
+<body>
+<div id="bar">
+  <b>Shaker incubator planner</b>
+  <button id="today">Go to today</button>
+  <button id="more">+10 weeks</button>
+  <button id="hist">History</button>
+  <button id="exp">Export</button>
+  <button id="imp">Import</button>
+  <input type="file" id="file" accept=".json" hidden>
+  <span id="chips"></span>
+</div>
+<div id="wrap"><table id="t"></table></div>
+<dialog id="dlg"></dialog>
+
+<script>
+/* ================= SETTINGS YOU CAN EDIT ================= */
+const NFLASKS = 20;
+const FIRST_MONDAY = '2026-12-28';   // must be a Monday
+const FIRST_WEEK_NUMBER = 1;         // label of the first week
+const WORKDAYS = [1,3,5];            // 1=Mon 3=Wed 5=Fri (blood-culture working days)
+
+// The 9 PIC options and their colours (rename / recolour freely)
+const PICS = [
+  {name:'Shared',          color:'#FFC58A'},  // light orange
+  {name:'Rebecca',         color:'#CDEBB8'},
+  {name:'Annie/Lili',      color:'#E3C6EC'},
+  {name:'Julia',           color:'#7DB9E8'},
+  {name:'Jelte',           color:'#FFDF3D'},  // mustard yellow
+  {name:'Eva / GMP group', color:'#F4796B'},
+  {name:'Emil',            color:'#C4C4C4'},
+  {name:'Tim Kuppens',     color:'#50C878'},  // emerald green
+  {name:'Emma',            color:'#F29AD0'}
+];
+
+// days = standard length; fixed = end date is locked to start + days
+const TYPES = {
+  CC:  {title:'CC (asexual culture)', days:70, fixed:false, endLabel:'Terminate'},
+  Gam: {title:'Gam (gametocytes)',    days:14, fixed:true,  endLabel:'Feed mosq.'},
+  TF:  {title:'TF (transfection)',    days:56, fixed:false, endLabel:'End'}
+};
+
+const DEFAULT_ACTIONS = ['+drug (+selection)','+drug (-selection)','-drug','gDNA','Freezing','Sync','FAC-sort','Recovery'];
+
+// COMPAT[previous][next] = [ifSameExperimentNumber, ifDifferentExperimentNumber]
+// values: 'ok'  |  'warn:text'  |  'block:text'
+const NOGC='block:Gam → CC is not allowed (contamination risk).';
+const NOTC='block:TF → CC is not allowed.', NOTG='block:TF → Gam is not allowed.';
+const CCTF='warn:CC → TF normally should not happen. Keep a CC backup and give the TF a NEW Experiment Number.';
+const GTF ='warn:Gam → TF is allowed, please double-check.';
+const COMPAT = {
+  CC:  {CC:['ok','ok'], Gam:['ok','warn:CC → Gam normally keeps the same Experiment Number.'], TF:[CCTF,CCTF]},
+  Gam: {CC:[NOGC,NOGC], Gam:['ok','ok'], TF:[GTF,GTF]},
+  TF:  {CC:[NOTC,NOTC], Gam:[NOTG,NOTG], TF:['ok','ok']}
+};
+
+// Your own extra rules: return a message to block saving, or '' to allow.
+// o = batch being saved, others = other batches in the same flask
+function customRules(o, others){ return ''; }
+/* ========================================================= */
+
+const KEY='shakerPlannerV2', DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const $=id=>document.getElementById(id);
+const D=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
+const S=n=>new Date(n*864e5).toISOString().slice(0,10);
+const wd=n=>new Date(n*864e5).getUTCDay();
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const now=new Date(), TODAY=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5;
+const D0=D(FIRST_MONDAY);
+const defaults=()=>({cultures:[],weeks:40,exps:[],actions:[],tfa:{},notes:{}});
+let st=defaults();
+try{const x=JSON.parse(localStorage.getItem(KEY));if(x)st=Object.assign(defaults(),x)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+
+const st0=c=>D(c.start);
+const eff=c=>D(c.actualEnd||c.end);          // real end (actual end if terminated early)
+const pc=c=>(PICS.find(p=>p.name==c.pic)||{color:'#eee'}).color;
+const nextWork=n=>{let m=n+1;while(!WORKDAYS.includes(wd(m)))m++;return m};
+const allActions=()=>[...DEFAULT_ACTIONS,...st.actions];
+
+const tx=(c,n)=>{
+  const a=esc(st.tfa[c.id+'|'+n]||'');
+  if(eff(c)==n)return '⏹ '+(c.actualEnd?'Terminated':TYPES[c.type].endLabel)+(a?' · '+a:'');
+  if(st0(c)==n)return esc(c.exp)+' '+c.type+(a?' · '+a:'');
+  return a;
+};
+const tip=c=>`${c.type} ${c.exp} | ${c.pic} | ${c.start} → ${c.end}${c.actualEnd?' (terminated '+c.actualEnd+')':''}`;
+
+function cell(f,n){
+  const cs=st.cultures.filter(c=>c.flask==f);
+  const en=cs.find(c=>eff(c)==n), ac=cs.find(c=>st0(c)<=n&&n<eff(c));
+  let bg='',inner='',t='',cls='fc';
+  if(en&&ac){bg=`linear-gradient(135deg,${pc(en)} 50%,${pc(ac)} 50%)`;
+    inner=`<i class="tl">${tx(en,n)}</i><i class="br">${tx(ac,n)}</i>`;t=tip(en)+'\n'+tip(ac)}
+  else if(en){bg=pc(en);inner=`<i class="tl">${tx(en,n)}</i>`;t=tip(en)}
+  else if(ac){bg=pc(ac);inner=`<i class="tl">${tx(ac,n)}</i>`;t=tip(ac);
+    if(ac.type!='TF'&&st0(ac)<n)cls+=' blk'}
+  const nt=st.notes[f+'|'+n];
+  if(nt){inner+=`<i class="${inner?'br':'tl'}">✎ ${esc(nt)}</i>`;t+=(t?'\n':'')+'Note: '+nt}
+  return `<td class="${cls}" data-f="${f}" data-n="${n}" style="${bg?'background:'+bg:''}" title="${esc(t)}">${inner}</td>`;
+}
+
+function render(){
+  const days=[];
+  for(let w=0;w<st.weeks;w++)for(const k of [0,2,4])days.push(D0+7*w+k);
+  let h='<colgroup><col style="width:46px"><col style="width:84px"><col style="width:44px">'+'<col style="width:130px">'.repeat(NFLASKS)+'</colgroup>';
+  h+='<thead><tr><th class="corner" colspan="3">FLASK</th>';
+  for(let f=1;f<=NFLASKS;f++)h+=`<th>${f}</th>`;
+  h+='</tr></thead><tbody>';
+  days.forEach((n,i)=>{
+    const first=i%3==0, dt=new Date(n*864e5);
+    h+=`<tr class="${first?'wkstart':''}${n==TODAY?' today':''}" data-n="${n}">`;
+    if(first)h+=`<td class="c1 wkc" rowspan="3"><span>WEEK ${Math.floor(i/3)+FIRST_WEEK_NUMBER}</span></td>`;
+    h+=`<td class="c2">${dt.getUTCDate()}-${MON[dt.getUTCMonth()]}-${String(dt.getUTCFullYear()).slice(2)}</td><td class="c3">${DAY[dt.getUTCDay()]}</td>`;
+    for(let f=1;f<=NFLASKS;f++)h+=cell(f,n);
+    h+='</tr>';
+  });
+  $('t').innerHTML=h+'</tbody>';
+}
+
+/* ---------- validation ---------- */
+function check(o){
+  const warn=[];
+  if(!o.exp)return{err:'Experiment Number is required.'};
+  if(!o.pic)return{err:'Please choose a PIC.'};
+  if(!o.start||!o.end)return{err:'Fill in start and end dates.'};
+  const T=TYPES[o.type];
+  if(T.fixed)o.end=S(D(o.start)+T.days);
+  const s=D(o.start),pe=D(o.end),e=o.actualEnd?D(o.actualEnd):pe;
+  if(!WORKDAYS.includes(wd(s)))return{err:'Start must be a Mon, Wed or Fri.'};
+  if(!WORKDAYS.includes(wd(pe)))return{err:'End must be a Mon, Wed or Fri.'};
+  if(pe<=s)return{err:'End must be after start.'};
+  if(o.actualEnd&&(!WORKDAYS.includes(wd(e))||e<=s))return{err:'Actual end must be a Mon/Wed/Fri after the start.'};
+  const others=st.cultures.filter(c=>c.id!=o.id&&c.flask==o.flask);
+  for(const c of others){
+    const a=st0(c),b=eff(c);
+    if(s<b&&a<e)return{err:`Flask ${o.flask} is occupied by ${c.type} ${c.exp} (${c.start} → ${S(b)}).`};
+    if(c.exp!=o.exp&&s==b)return{err:`Different Experiment Number: it cannot be added on the day ${c.exp} ends. Earliest start in this flask: ${S(nextWork(b))} (or use another flask).`};
+    if(c.exp!=o.exp&&e==a)return{err:`Different Experiment Number: ${c.exp} starts the day this batch ends. Leave at least one working day in between.`};
+  }
+  const prev=others.filter(c=>eff(c)<=s).sort((a,b)=>eff(b)-eff(a))[0];
+  const next=others.filter(c=>st0(c)>=e).sort((a,b)=>st0(a)-st0(b))[0];
+  const chk=(a,b)=>{
+    const r=COMPAT[a.type][b.type][a.exp==b.exp?0:1], lbl=` (${a.type} ${a.exp} → ${b.type} ${b.exp})`;
+    if(r.startsWith('block:'))return{err:r.slice(6)+lbl};
+    if(r.startsWith('warn:'))warn.push(r.slice(5)+lbl);
+  };
+  let x;
+  if(prev&&(x=chk(prev,o)))return x;
+  if(next&&(x=chk(o,next)))return x;
+  const extra=customRules(o,others);if(extra)return{err:extra};
+  return{warn};
+}
+
+/* ---------- dialog pieces ---------- */
+function formHtml(c,isEdit){
+  const exps=[...new Set([...st.exps,...st.cultures.map(x=>x.exp)])].sort();
+  return `<datalist id="expList">${exps.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+  <label>Flask <select id="fF">${[...Array(NFLASKS)].map((_,i)=>`<option ${i+1==c.flask?'selected':''}>${i+1}</option>`).join('')}</select></label>
+  <label>Type <select id="fT">${Object.keys(TYPES).map(k=>`<option value="${k}" ${k==c.type?'selected':''}>${TYPES[k].title}</option>`).join('')}</select></label>
+  <label>Experiment Number * <input id="fX" list="expList" value="${esc(c.exp)}" placeholder="e.g. 9002"></label>
+  <label>PIC * <select id="fP"><option value="">— choose —</option>${PICS.map(p=>`<option value="${esc(p.name)}" ${p.name==c.pic?'selected':''} style="background:${p.color}">${esc(p.name)}</option>`).join('')}</select></label>
+  <label>Start <input type="date" id="fS" value="${c.start}"></label>
+  <label>End <input type="date" id="fE" value="${c.end}"></label>
+  ${isEdit?`<label>Actual end (only if terminated early) <input type="date" id="fA" value="${c.actualEnd||''}"></label>`:''}
+  <div id="err"></div><button id="ok">Save</button> <button data-close>Cancel</button>`;
+}
+function wireForm(isEdit,id){
+  const upd=()=>{const t=$('fT').value,s=$('fS').value;
+    if(s)$('fE').value=S(D(s)+TYPES[t].days);$('fE').readOnly=TYPES[t].fixed};
+  $('fT').onchange=upd;$('fS').onchange=upd;
+  if(isEdit)$('fE').readOnly=TYPES[$('fT').value].fixed;else upd();
+  $('ok').onclick=()=>{
+    const o={id:isEdit?id:Date.now(),flask:+$('fF').value,type:$('fT').value,exp:$('fX').value.trim(),
+      pic:$('fP').value,start:$('fS').value,end:$('fE').value,actualEnd:isEdit?$('fA').value:''};
+    const r=check(o);
+    if(r.err){$('err').textContent=r.err;return}
+    if(r.warn.length&&!confirm('⚠ Warnings:\n\n• '+r.warn.join('\n• ')+'\n\nSave anyway?'))return;
+    st.cultures=st.cultures.filter(x=>x.id!=o.id).concat(o);
+    if(!st.exps.includes(o.exp))st.exps.push(o.exp);
+    save();render();$('dlg').close();
+  };
+}
+const actHtml=(c,n)=>{
+  const cur=st.tfa[c.id+'|'+n]||'';
+  return `<div class="act">TF action on ${S(n)}:
+   <select data-act="${c.id}"><option value="">(none)</option>${allActions().map(a=>`<option ${a==cur?'selected':''}>${esc(a)}</option>`).join('')}<option value="__new">➕ Add new action…</option></select>
+   <input data-new="${c.id}" placeholder="Type new action" style="display:none"> <button data-sa="${c.id}">Save action</button></div>`;
+};
+const noteHtml=key=>`<div class="warn">⚠ This cell is blocked by a CC/Gam batch. Writing here is allowed but not recommended: it only adds a free-text note and does not change the batch.</div>
+  <input id="nt" value="${esc(st.notes[key]||'')}" placeholder="Note (optional)"> <button id="nsv">Save note anyway</button>`;
+
+function openDlg(f,n,editId){
+  const dlg=$('dlg');dlg.style.width='420px';
+  const cs=st.cultures.filter(c=>c.flask==f);
+  const touching=cs.filter(c=>st0(c)<=n&&n<=eff(c)).sort((a,b)=>st0(a)-st0(b));
+  const active=cs.find(c=>st0(c)<=n&&n<eff(c));
+  const ending=cs.find(c=>eff(c)==n);
+  const blocked=active&&active.type!='TF'&&st0(active)<n;
+  const key=f+'|'+n, e=editId?st.cultures.find(c=>c.id==editId):null;
+  let h=`<h3>Flask ${f} · ${DAY[wd(n)]} ${S(n)}</h3>`;
+  if(e)h+=formHtml(e,true);
+  else{
+    for(const c of touching){
+      h+=`<div class="item" style="border-left:8px solid ${pc(c)}"><b>${esc(c.exp)} ${c.type}</b> · ${esc(c.pic)}<br>${c.start} → ${c.end}${c.actualEnd?' (terminated '+c.actualEnd+')':''}<br>`;
+      if(c.type=='TF'||st0(c)==n)h+=`<button data-ed="${c.id}">Edit</button> <button data-del="${c.id}">Delete (cancel)</button>`;
+      else h+=`<small>🔒 Locked. To edit or delete it, click its start cell (${c.start}).</small>`;
+      if(c.type=='TF')h+=actHtml(c,n);
+      h+='</div>';
+    }
+    if(blocked)h+=noteHtml(key);
+    else if(!active)h+='<h4>New culture</h4>'+formHtml({flask:f,type:ending?ending.type:'CC',exp:ending?ending.exp:'',
+      pic:ending?ending.pic:'',start:S(n),end:'',actualEnd:''},false);
+    if(blocked||active)h+='<p><button data-close>Close</button></p>';
+  }
+  dlg.innerHTML=h;
+  dlg.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>dlg.close());
+  if(e)wireForm(true,e.id);else if($('ok'))wireForm(false,null);
+  dlg.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>openDlg(f,n,b.dataset.ed));
+  dlg.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+    if(!confirm('Delete (cancel) this batch? Its record will be removed. For a real termination, use Edit → Actual end instead.'))return;
+    const id=b.dataset.del;
+    st.cultures=st.cultures.filter(x=>x.id!=id);
+    Object.keys(st.tfa).forEach(k=>{if(k.startsWith(id+'|'))delete st.tfa[k]});
+    save();render();dlg.close()});
+  dlg.querySelectorAll('[data-act]').forEach(s=>s.onchange=()=>
+    dlg.querySelector(`[data-new="${s.dataset.act}"]`).style.display=s.value=='__new'?'':'none');
+  dlg.querySelectorAll('[data-sa]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.sa;let v=dlg.querySelector(`[data-act="${id}"]`).value;
+    if(v=='__new'){v=dlg.querySelector(`[data-new="${id}"]`).value.trim();if(!v)return;
+      if(!allActions().includes(v))st.actions.push(v)}
+    if(v)st.tfa[id+'|'+n]=v;else delete st.tfa[id+'|'+n];
+    save();render();dlg.close()});
+  if($('nsv'))$('nsv').onclick=()=>{
+    if(!confirm('⚠ This cell is blocked by a CC/Gam batch. Save the note anyway?'))return;
+    const v=$('nt').value.trim();if(v)st.notes[key]=v;else delete st.notes[key];
+    save();render();dlg.close()};
+  dlg.showModal();
+}
+
+$('t').addEventListener('click',ev=>{
+  const td=ev.target.closest('td.fc');
+  if(td)openDlg(+td.dataset.f,+td.dataset.n);
+});
+function goToday(){
+  const r=document.querySelector(`tr[data-n="${TODAY}"]`)||document.querySelector('tr[data-n]');
+  const w=$('wrap');w.scrollTop=r.getBoundingClientRect().top-w.getBoundingClientRect().top+w.scrollTop-60;
+}
+$('today').onclick=goToday;
+$('more').onclick=()=>{st.weeks+=10;save();render()};
+$('hist').onclick=()=>{
+  const dlg=$('dlg');dlg.style.width='680px';
+  const rows=[...st.cultures].sort((a,b)=>a.start<b.start?-1:1).map(c=>
+    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${c.type}</td><td>${esc(c.pic)}</td><td>${c.start}</td><td>${c.end}</td><td>${c.actualEnd||''}</td></tr>`).join('');
+  dlg.innerHTML=`<h3>History (all batches)</h3><table class="ht"><tr><th>Flask</th><th>Exp</th><th>Type</th><th>PIC</th><th>Start</th><th>Planned end</th><th>Actual end</th></tr>${rows}</table><p><button id="hx">Close</button></p>`;
+  $('hx').onclick=()=>dlg.close();dlg.showModal();
+};
+$('exp').onclick=()=>{const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(st,null,1)],{type:'application/json'}));
+  a.download='incubator-'+S(TODAY)+'.json';a.click()};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{st=Object.assign(defaults(),JSON.parse(await e.target.files[0].text()));save();render()}catch(x){alert('Invalid file')}};
+$('chips').innerHTML=PICS.map(p=>`<span class="chip" style="background:${p.color}">${esc(p.name)}</span>`).join('');
+render();goToday();
+</script>
+</body>
+</html>
