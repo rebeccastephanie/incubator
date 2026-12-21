@@ -3,42 +3,50 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shaker Incubator Planner</title>
+<title>L4-72 Shaker Incubator Management</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
-:root{--rh:30px}
+:root{--rh:30px;--w1:30px;--w2:100px;--w3:46px}
 *{box-sizing:border-box}
-body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;height:100vh}
-#bar{padding:8px 12px;background:#222;color:#fff;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;height:100vh;background:#fff;color:#000}
+#title{margin:0;padding:12px 14px 4px;font-family:"Segoe UI Black",system-ui,"Segoe UI",Arial,sans-serif;font-weight:900;font-size:30px;line-height:1.1;letter-spacing:.3px}
+#bar{padding:6px 14px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 #bar button{padding:4px 10px;cursor:pointer}
+#cloud{font-size:12px;color:#555}
 .chip{padding:2px 8px;border-radius:4px;color:#000;font-size:12px;margin-right:2px}
 #wrap{flex:1;overflow:auto;position:relative}
 #t{border-collapse:separate;border-spacing:0;table-layout:fixed}
-th,td{height:var(--rh);padding:0;white-space:nowrap;border-right:1px solid #ddd;border-bottom:1px solid #eee;background:#fff}
-thead th{position:sticky;top:0;z-index:4;background:#000;color:#fff;text-align:center}
-thead th.corner{left:0;z-index:6;text-align:right;padding-right:6px}
+th,td{height:var(--rh);padding:0;white-space:nowrap;background:#fff;border:0}
+thead th{position:sticky;top:0;z-index:4;background:#d9d9d9;color:#000;text-align:center;font-weight:700;border-right:2px solid #fff}
+thead th.h{z-index:6;border-right:0}
+th.h1{left:0}th.h2{left:var(--w1)}th.h3{left:calc(var(--w1) + var(--w2))}
 td.c1,td.c2,td.c3{position:sticky;z-index:2;background:#fff}
-td.c1{left:0}td.c2{left:46px;font-style:italic;padding-left:4px}td.c3{left:130px;font-weight:600;padding-left:4px;border-right:2px solid #555}
-td.wkc{text-align:center;font-weight:700;border-right:1px solid #ccc}
-td.wkc span{writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px}
-tr.wkstart td{border-top:2px solid #000}
+td.c1{left:0;text-align:center}
+td.c2{left:var(--w1);font-style:italic;padding-left:2px}
+td.c3{left:calc(var(--w1) + var(--w2));font-weight:600;padding-left:4px}
+td.wkc span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px;font-weight:700}
+tr.wkstart td{border-top:.5px solid #000}
 tr.today td.c2,tr.today td.c3{background:#ffe97a}
-td.fc{position:relative;font-size:11px;overflow:hidden;cursor:pointer}
+td.fc{position:relative;font-size:11px;overflow:hidden;cursor:pointer;border-right:2px solid #fff}
 td.fc:hover{outline:2px solid #06c;outline-offset:-2px}
 td.blk{cursor:not-allowed}
-td.fc i{font-style:normal;position:absolute;white-space:nowrap}
-.tl{left:3px;top:1px;max-width:96%;overflow:hidden}.br{right:3px;bottom:1px;max-width:96%;overflow:hidden}
+td.fc i{font-style:normal;position:absolute;overflow:hidden}
+.ct{inset:0;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;padding:0 2px}
+.tl{left:3px;top:1px;max-width:96%;white-space:nowrap}.br{right:3px;bottom:1px;max-width:96%;white-space:nowrap}
 dialog{border:1px solid #888;border-radius:8px;padding:16px;max-height:92vh;overflow:auto}
 dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;padding:3px}
 .item{border:1px solid #ddd;margin:6px 0;padding:6px;border-radius:4px;font-size:13px}
 .act{margin-top:6px}.act select,.act input{width:auto;max-width:100%}
 .warn{background:#fff3cd;padding:6px;margin:6px 0;border-radius:4px;font-size:13px}
 #err{color:#c00;min-height:1.2em;margin:4px 0}
-.ht{table-layout:auto;border-collapse:collapse}.ht td,.ht th{border:1px solid #ccc;padding:2px 6px;height:auto}
+.ht{table-layout:auto;border-collapse:collapse}.ht td,.ht th{border:1px solid #ccc;padding:2px 6px;height:auto;background:#fff;position:static}
 </style>
 </head>
 <body>
+<h1 id="title">L4-72 SHAKER INCUBATOR MANAGEMENT</h1>
 <div id="bar">
-  <b>Shaker incubator planner</b>
   <button id="today">Go to today</button>
   <button id="more">+10 weeks</button>
   <button id="hist">History</button>
@@ -46,18 +54,24 @@ dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;pa
   <button id="imp">Import</button>
   <input type="file" id="file" accept=".json" hidden>
   <span id="chips"></span>
+  <span id="cloud"></span>
 </div>
 <div id="wrap"><table id="t"></table></div>
 <dialog id="dlg"></dialog>
+<dialog id="login"></dialog>
 
 <script>
 /* ================= SETTINGS YOU CAN EDIT ================= */
+// Paste your Firebase config here (see setup steps), e.g.
+// const FIREBASE_CONFIG = {apiKey:"...", authDomain:"...", projectId:"...", appId:"..."};
+const FIREBASE_CONFIG = null;
+const LAB_EMAIL = 'shaker@l472.app';   // the user you created in Firebase Authentication
+
 const NFLASKS = 20;
 const FIRST_MONDAY = '2026-12-28';   // must be a Monday
-const FIRST_WEEK_NUMBER = 1;         // label of the first week
-const WORKDAYS = [1,3,5];            // 1=Mon 3=Wed 5=Fri (blood-culture working days)
+const FIRST_WEEK_NUMBER = 1;
+const WORKDAYS = [1,3,5];            // 1=Mon 3=Wed 5=Fri
 
-// The 9 PIC options and their colours (rename / recolour freely)
 const PICS = [
   {name:'Shared',          color:'#FFC58A'},  // light orange
   {name:'Rebecca',         color:'#CDEBB8'},
@@ -70,7 +84,6 @@ const PICS = [
   {name:'Emma',            color:'#F29AD0'}
 ];
 
-// days = standard length; fixed = end date is locked to start + days
 const TYPES = {
   CC:  {title:'CC (asexual culture)', days:70, fixed:false, endLabel:'Terminate'},
   Gam: {title:'Gam (gametocytes)',    days:14, fixed:true,  endLabel:'Feed mosq.'},
@@ -79,8 +92,6 @@ const TYPES = {
 
 const DEFAULT_ACTIONS = ['+drug (+selection)','+drug (-selection)','-drug','gDNA','Freezing','Sync','FAC-sort','Recovery'];
 
-// COMPAT[previous][next] = [ifSameExperimentNumber, ifDifferentExperimentNumber]
-// values: 'ok'  |  'warn:text'  |  'block:text'
 const NOGC='block:Gam → CC is not allowed (contamination risk).';
 const NOTC='block:TF → CC is not allowed.', NOTG='block:TF → Gam is not allowed.';
 const CCTF='warn:CC → TF normally should not happen. Keep a CC backup and give the TF a NEW Experiment Number.';
@@ -90,17 +101,20 @@ const COMPAT = {
   Gam: {CC:[NOGC,NOGC], Gam:['ok','ok'], TF:[GTF,GTF]},
   TF:  {CC:[NOTC,NOTC], Gam:[NOTG,NOTG], TF:['ok','ok']}
 };
-
-// Your own extra rules: return a message to block saving, or '' to allow.
-// o = batch being saved, others = other batches in the same flask
 function customRules(o, others){ return ''; }
 /* ========================================================= */
+
+const W1=30,W2=100,W3=46,CW=130;
+const RS=document.documentElement.style;
+RS.setProperty('--w1',W1+'px');RS.setProperty('--w2',W2+'px');RS.setProperty('--w3',W3+'px');
 
 const KEY='shakerPlannerV2', DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const $=id=>document.getElementById(id);
 const D=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
 const S=n=>new Date(n*864e5).toISOString().slice(0,10);
+const fmt=n=>{const d=new Date(n*864e5);return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`};
+const fmtS=s=>s?fmt(D(s)):'';
 const wd=n=>new Date(n*864e5).getUTCDay();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const now=new Date(), TODAY=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5;
@@ -108,10 +122,44 @@ const D0=D(FIRST_MONDAY);
 const defaults=()=>({cultures:[],weeks:40,exps:[],actions:[],tfa:{},notes:{}});
 let st=defaults();
 try{const x=JSON.parse(localStorage.getItem(KEY));if(x)st=Object.assign(defaults(),x)}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 
+/* ---------- saving: this browser + shared cloud ---------- */
+let docRef=null, cloudReady=false;
+const setCloud=t=>{$('cloud').textContent=t};
+const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+function save(){
+  saveLocal();
+  if(docRef&&cloudReady)docRef.set({data:JSON.stringify(st),updated:Date.now()}).catch(e=>setCloud('⚠ Save failed: '+e.code));
+}
+function askLogin(msg){
+  const L=$('login');
+  L.innerHTML=`<h3>Lab login</h3><p>${msg||'Enter the lab password.'}</p>
+   <input type="password" id="pw" placeholder="Lab password" style="width:100%;padding:4px">
+   <p><button id="pgo">Sign in</button></p><div id="perr" style="color:#c00"></div>`;
+  const go=()=>firebase.auth().signInWithEmailAndPassword(LAB_EMAIL,$('pw').value)
+    .then(()=>L.close()).catch(()=>{$('perr').textContent='Wrong password or no connection.'});
+  $('pgo').onclick=go;$('pw').onkeydown=e=>{if(e.key=='Enter')go()};
+  if(!L.open)L.showModal();
+}
+function initCloud(){
+  if(!FIREBASE_CONFIG||typeof firebase=='undefined'){setCloud('Local only (this browser, not shared)');return}
+  firebase.initializeApp(FIREBASE_CONFIG);
+  docRef=firebase.firestore().collection('planner').doc('main');
+  firebase.auth().onAuthStateChanged(u=>{
+    if(!u){cloudReady=false;setCloud('Not signed in');askLogin();return}
+    docRef.onSnapshot(snap=>{
+      if(snap.metadata.hasPendingWrites)return;
+      if(snap.exists){
+        try{st=Object.assign(defaults(),JSON.parse(snap.data().data));saveLocal();render()}catch(e){}
+      }else docRef.set({data:JSON.stringify(st),updated:Date.now()});
+      cloudReady=true;setCloud('☁ Shared & synced');
+    },err=>setCloud('⚠ Sync error: '+err.code));
+  });
+}
+
+/* ---------- helpers ---------- */
 const st0=c=>D(c.start);
-const eff=c=>D(c.actualEnd||c.end);          // real end (actual end if terminated early)
+const eff=c=>D(c.actualEnd||c.end);
 const pc=c=>(PICS.find(p=>p.name==c.pic)||{color:'#eee'}).color;
 const nextWork=n=>{let m=n+1;while(!WORKDAYS.includes(wd(m)))m++;return m};
 const allActions=()=>[...DEFAULT_ACTIONS,...st.actions];
@@ -122,7 +170,7 @@ const tx=(c,n)=>{
   if(st0(c)==n)return esc(c.exp)+' '+c.type+(a?' · '+a:'');
   return a;
 };
-const tip=c=>`${c.type} ${c.exp} | ${c.pic} | ${c.start} → ${c.end}${c.actualEnd?' (terminated '+c.actualEnd+')':''}`;
+const tip=c=>`${c.type} ${c.exp} | ${c.pic} | ${fmtS(c.start)} → ${fmtS(c.end)}${c.actualEnd?' (terminated '+fmtS(c.actualEnd)+')':''}`;
 
 function cell(f,n){
   const cs=st.cultures.filter(c=>c.flask==f);
@@ -130,26 +178,29 @@ function cell(f,n){
   let bg='',inner='',t='',cls='fc';
   if(en&&ac){bg=`linear-gradient(135deg,${pc(en)} 50%,${pc(ac)} 50%)`;
     inner=`<i class="tl">${tx(en,n)}</i><i class="br">${tx(ac,n)}</i>`;t=tip(en)+'\n'+tip(ac)}
-  else if(en){bg=pc(en);inner=`<i class="tl">${tx(en,n)}</i>`;t=tip(en)}
-  else if(ac){bg=pc(ac);inner=`<i class="tl">${tx(ac,n)}</i>`;t=tip(ac);
+  else if(en){bg=pc(en);inner=`<i class="ct">${tx(en,n)}</i>`;t=tip(en)}
+  else if(ac){bg=pc(ac);inner=`<i class="ct">${tx(ac,n)}</i>`;t=tip(ac);
     if(ac.type!='TF'&&st0(ac)<n)cls+=' blk'}
   const nt=st.notes[f+'|'+n];
-  if(nt){inner+=`<i class="${inner?'br':'tl'}">✎ ${esc(nt)}</i>`;t+=(t?'\n':'')+'Note: '+nt}
+  if(nt){inner+=`<i class="${inner?'br':'ct'}">✎ ${esc(nt)}</i>`;t+=(t?'\n':'')+'Note: '+nt}
   return `<td class="${cls}" data-f="${f}" data-n="${n}" style="${bg?'background:'+bg:''}" title="${esc(t)}">${inner}</td>`;
 }
 
 function render(){
   const days=[];
   for(let w=0;w<st.weeks;w++)for(const k of [0,2,4])days.push(D0+7*w+k);
-  let h='<colgroup><col style="width:46px"><col style="width:84px"><col style="width:44px">'+'<col style="width:130px">'.repeat(NFLASKS)+'</colgroup>';
-  h+='<thead><tr><th class="corner" colspan="3">FLASK</th>';
-  for(let f=1;f<=NFLASKS;f++)h+=`<th>${f}</th>`;
+  $('t').style.width=(W1+W2+W3+CW*NFLASKS)+'px';
+  let h='<thead><tr>'+
+    `<th class="h h1" style="width:${W1}px"></th>`+
+    `<th class="h h2" style="width:${W2}px"></th>`+
+    `<th class="h h3" style="width:${W3}px"><span style="position:absolute;right:8px;top:50%;transform:translateY(-50%)">FLASK</span></th>`;
+  for(let f=1;f<=NFLASKS;f++)h+=`<th style="width:${CW}px">${f}</th>`;
   h+='</tr></thead><tbody>';
   days.forEach((n,i)=>{
-    const first=i%3==0, dt=new Date(n*864e5);
+    const first=i%3==0;
     h+=`<tr class="${first?'wkstart':''}${n==TODAY?' today':''}" data-n="${n}">`;
     if(first)h+=`<td class="c1 wkc" rowspan="3"><span>WEEK ${Math.floor(i/3)+FIRST_WEEK_NUMBER}</span></td>`;
-    h+=`<td class="c2">${dt.getUTCDate()}-${MON[dt.getUTCMonth()]}-${String(dt.getUTCFullYear()).slice(2)}</td><td class="c3">${DAY[dt.getUTCDay()]}</td>`;
+    h+=`<td class="c2">${fmt(n)}</td><td class="c3">${DAY[wd(n)]}</td>`;
     for(let f=1;f<=NFLASKS;f++)h+=cell(f,n);
     h+='</tr>';
   });
@@ -172,8 +223,8 @@ function check(o){
   const others=st.cultures.filter(c=>c.id!=o.id&&c.flask==o.flask);
   for(const c of others){
     const a=st0(c),b=eff(c);
-    if(s<b&&a<e)return{err:`Flask ${o.flask} is occupied by ${c.type} ${c.exp} (${c.start} → ${S(b)}).`};
-    if(c.exp!=o.exp&&s==b)return{err:`Different Experiment Number: it cannot be added on the day ${c.exp} ends. Earliest start in this flask: ${S(nextWork(b))} (or use another flask).`};
+    if(s<b&&a<e)return{err:`Flask ${o.flask} is occupied by ${c.type} ${c.exp} (${fmt(a)} → ${fmt(b)}).`};
+    if(c.exp!=o.exp&&s==b)return{err:`Different Experiment Number: it cannot be added on the day ${c.exp} ends. Earliest start in this flask: ${fmt(nextWork(b))} (or use another flask).`};
     if(c.exp!=o.exp&&e==a)return{err:`Different Experiment Number: ${c.exp} starts the day this batch ends. Leave at least one working day in between.`};
   }
   const prev=others.filter(c=>eff(c)<=s).sort((a,b)=>eff(b)-eff(a))[0];
@@ -221,7 +272,7 @@ function wireForm(isEdit,id){
 }
 const actHtml=(c,n)=>{
   const cur=st.tfa[c.id+'|'+n]||'';
-  return `<div class="act">TF action on ${S(n)}:
+  return `<div class="act">TF action on ${fmt(n)}:
    <select data-act="${c.id}"><option value="">(none)</option>${allActions().map(a=>`<option ${a==cur?'selected':''}>${esc(a)}</option>`).join('')}<option value="__new">➕ Add new action…</option></select>
    <input data-new="${c.id}" placeholder="Type new action" style="display:none"> <button data-sa="${c.id}">Save action</button></div>`;
 };
@@ -236,13 +287,13 @@ function openDlg(f,n,editId){
   const ending=cs.find(c=>eff(c)==n);
   const blocked=active&&active.type!='TF'&&st0(active)<n;
   const key=f+'|'+n, e=editId?st.cultures.find(c=>c.id==editId):null;
-  let h=`<h3>Flask ${f} · ${DAY[wd(n)]} ${S(n)}</h3>`;
+  let h=`<h3>Flask ${f} · ${DAY[wd(n)]} ${fmt(n)}</h3>`;
   if(e)h+=formHtml(e,true);
   else{
     for(const c of touching){
-      h+=`<div class="item" style="border-left:8px solid ${pc(c)}"><b>${esc(c.exp)} ${c.type}</b> · ${esc(c.pic)}<br>${c.start} → ${c.end}${c.actualEnd?' (terminated '+c.actualEnd+')':''}<br>`;
+      h+=`<div class="item" style="border-left:8px solid ${pc(c)}"><b>${esc(c.exp)} ${c.type}</b> · ${esc(c.pic)}<br>${fmtS(c.start)} → ${fmtS(c.end)}${c.actualEnd?' (terminated '+fmtS(c.actualEnd)+')':''}<br>`;
       if(c.type=='TF'||st0(c)==n)h+=`<button data-ed="${c.id}">Edit</button> <button data-del="${c.id}">Delete (cancel)</button>`;
-      else h+=`<small>🔒 Locked. To edit or delete it, click its start cell (${c.start}).</small>`;
+      else h+=`<small>🔒 Locked. To edit or delete it, click its start cell (${fmtS(c.start)}).</small>`;
       if(c.type=='TF')h+=actHtml(c,n);
       h+='</div>';
     }
@@ -287,19 +338,26 @@ function goToday(){
 $('today').onclick=goToday;
 $('more').onclick=()=>{st.weeks+=10;save();render()};
 $('hist').onclick=()=>{
-  const dlg=$('dlg');dlg.style.width='680px';
+  const dlg=$('dlg');dlg.style.width='700px';
   const rows=[...st.cultures].sort((a,b)=>a.start<b.start?-1:1).map(c=>
-    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${c.type}</td><td>${esc(c.pic)}</td><td>${c.start}</td><td>${c.end}</td><td>${c.actualEnd||''}</td></tr>`).join('');
+    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${c.type}</td><td>${esc(c.pic)}</td><td>${fmtS(c.start)}</td><td>${fmtS(c.end)}</td><td>${fmtS(c.actualEnd)}</td></tr>`).join('');
   dlg.innerHTML=`<h3>History (all batches)</h3><table class="ht"><tr><th>Flask</th><th>Exp</th><th>Type</th><th>PIC</th><th>Start</th><th>Planned end</th><th>Actual end</th></tr>${rows}</table><p><button id="hx">Close</button></p>`;
   $('hx').onclick=()=>dlg.close();dlg.showModal();
 };
 $('exp').onclick=()=>{const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(st,null,1)],{type:'application/json'}));
   a.download='incubator-'+S(TODAY)+'.json';a.click()};
-$('imp').onclick=()=>$('file').click();
-$('file').onchange=async e=>{try{st=Object.assign(defaults(),JSON.parse(await e.target.files[0].text()));save();render()}catch(x){alert('Invalid file')}};
+$('imp').onclick=()=>{
+  if(docRef&&!confirm('Import replaces the calendar for EVERYONE using it. Continue?'))return;
+  $('file').click();
+};
+$('file').onchange=async e=>{
+  try{st=Object.assign(defaults(),JSON.parse(await e.target.files[0].text()));save();render()}
+  catch(x){alert('Invalid file')}
+  e.target.value='';
+};
 $('chips').innerHTML=PICS.map(p=>`<span class="chip" style="background:${p.color}">${esc(p.name)}</span>`).join('');
-render();goToday();
+render();goToday();initCloud();
 </script>
 </body>
 </html>
