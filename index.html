@@ -7,18 +7,24 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
 :root{--rh:30px;--w1:30px;--w2:100px;--w3:46px}
 *{box-sizing:border-box}
 body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;height:100vh;background:#fff;color:#000}
-#page{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 40px 32px}
-#title{margin:0;padding:24px 0 6px;text-align:center;font-family:"Segoe UI Black",system-ui,"Segoe UI",Arial,sans-serif;font-weight:900;font-size:30px;line-height:1.1;letter-spacing:.3px}
+#page{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 40px 14px}
+.ttl{margin:0;padding:24px 0 6px;text-align:center;font-family:"Segoe UI Black",system-ui,"Segoe UI",Arial,sans-serif;font-weight:900;font-size:30px;line-height:1.1;letter-spacing:.3px}
 #bar{padding:8px 0 16px;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
 #bar button{padding:4px 10px;cursor:pointer}
 #cloud{font-size:12px;color:#555}
 .chip{padding:2px 8px;border-radius:4px;color:#000;font-size:12px;margin-right:2px}
+.calbox{border:.5px solid #000;border-radius:12px;padding:5px;background:none}
+#calbox{flex:1;min-height:0;display:flex;flex-direction:column}
 #wrap{flex:1;min-height:0;overflow:auto;position:relative}
-#t{border-collapse:separate;border-spacing:0;table-layout:fixed;margin:0 auto}
+#foot{text-align:center;padding:12px 0 2px;font:12px system-ui,"Segoe UI",Arial,sans-serif}
+.cal{border-collapse:separate;border-spacing:0;table-layout:fixed;margin:0 auto}
 th,td{height:var(--rh);padding:0;white-space:nowrap;background:#fff;border:0}
 thead th{position:sticky;top:0;z-index:4;background:#d9d9d9;color:#000;text-align:center;font-weight:700;border-right:2px solid #fff}
 thead th.h{z-index:6;border-right:0}
@@ -37,6 +43,12 @@ td.blk{cursor:not-allowed}
 td.fc i{font-style:normal;position:absolute;overflow:hidden}
 .ct{inset:0;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;padding:0 2px}
 .tl{left:3px;top:1px;max-width:96%;white-space:nowrap}.br{right:3px;bottom:1px;max-width:96%;white-space:nowrap}
+/* hidden area used only to draw the PDF pages */
+.pdf{position:absolute;left:-30000px;top:0;background:#fff;padding:30px 40px;width:max-content}
+.pdf thead th,.pdf td.c1,.pdf td.c2,.pdf td.c3{position:relative;left:auto;top:auto}
+.pdf td.wkc span{writing-mode:horizontal-tb;transform:none}
+.pdf tr.today td.c2,.pdf tr.today td.c3{background:#fff}
+.chiprow{text-align:center;padding:8px 0 16px}
 dialog{border:1px solid #888;border-radius:8px;padding:16px;max-height:92vh;overflow:auto}
 dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;padding:3px}
 .item{border:1px solid #ddd;margin:6px 0;padding:6px;border-radius:4px;font-size:13px}
@@ -48,19 +60,21 @@ dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;pa
 </head>
 <body>
 <div id="page">
-  <h1 id="title">L4-72 SHAKER INCUBATOR MANAGEMENT</h1>
+  <h1 class="ttl">L4-72 SHAKER INCUBATOR MANAGEMENT</h1>
   <div id="bar">
     <button id="today">Go to this week</button>
     <button id="more">+10 weeks</button>
     <button id="hist">History</button>
-    <button id="exp">Export</button>
+    <button id="exp">Export (.zip)</button>
     <button id="imp">Import</button>
-    <input type="file" id="file" accept=".json" hidden>
+    <input type="file" id="file" accept=".json,.zip" hidden>
     <span id="chips"></span>
     <span id="cloud"></span>
   </div>
-  <div id="wrap"><table id="t"></table></div>
+  <div class="calbox" id="calbox"><div id="wrap"><table id="t" class="cal"></table></div></div>
+  <div id="foot"></div>
 </div>
+<div id="pdfroot" class="pdf"></div>
 <dialog id="dlg"></dialog>
 <dialog id="login"></dialog>
 
@@ -76,6 +90,17 @@ const FIREBASE_CONFIG = {
   measurementId: "G-4LD9TV7KVP"
 };
 const LAB_EMAIL = 'shaker@l472.app';   // the user you created in Firebase Authentication
+
+// ---- FOOTER: "Created by NAME, please contact EMAIL | Link to TEXT | Link to TEXT" ----
+const FOOTER = {
+  name: 'REBECCA STEPHANIE',
+  email: 'r.stephanie@lumc.nl',     // becomes a mailto: link
+  emailText: '',                       // optional: text shown for the email link ('' = show the address)
+  links: [                             // text = what people see, href = where it goes (opens in a new tab)
+    {text: 'Gam Ordering 2026_2027',  href: 'https://lumconline.sharepoint.com/:x:/r/sites/MalariaProductionPlanning/_layouts/15/doc2.aspx?sourcedoc=%7B7f56a492-db3d-437a-9778-28ec3f5b3f61%7D&action=edit&activeCell=%27Gam%20Order%20Form%27!Q260&wdinitialsession=a4a8acd8-c9cf-6112-e0e8-63811722bd0e&wdrldsc=4&wdrldc=1&wdrldr=AccessTokenExpiredWarningUnauthenticated%2CRefreshin'},
+    {text: 'Mosquitos - order form', href: 'https://docs.google.com/spreadsheets/d/11lKmthpGi20I9jmghI0ZA-JvXvr9htzig9T1k_l8uxs/'}
+  ]
+};
 
 const NFLASKS = 20;
 const FIRST_MONDAY = '2026-12-28';   // must be a Monday
@@ -117,12 +142,13 @@ const COMPAT = {
 function customRules(o, others){ return ''; }
 /* ========================================================= */
 
-const W1=30,W2=100,W3=46,CW=130,HEADER_H=30;
+const W1=30,W2=100,W3=46,CW=130,HEADER_H=30,PDF_W1=66;
 const RS=document.documentElement.style;
 RS.setProperty('--w1',W1+'px');RS.setProperty('--w2',W2+'px');RS.setProperty('--w3',W3+'px');
 
 const KEY='shakerPlannerV2', DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTHS=['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
 const $=id=>document.getElementById(id);
 const D=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
 const S=n=>new Date(n*864e5).toISOString().slice(0,10);
@@ -131,7 +157,9 @@ const fmtS=s=>s?fmt(D(s)):'';
 const wd=n=>new Date(n*864e5).getUTCDay();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const now=new Date(), TODAY=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5;
+const PDF_YEAR=Math.max(2027,now.getFullYear());   // year printed in the PDF
 const D0=D(FIRST_MONDAY);
+const chipsHtml=PICS.map(p=>`<span class="chip" style="background:${p.color}">${esc(p.name)}</span>`).join('');
 const defaults=()=>({cultures:[],weeks:MIN_WEEKS,exps:[],actions:[],tfa:{},notes:{}});
 let st=defaults();
 const normalize=()=>{st.weeks=Math.max(+st.weeks||0,MIN_WEEKS)};
@@ -175,10 +203,11 @@ function initCloud(){
 /* ---------- helpers ---------- */
 const st0=c=>D(c.start);
 const eff=c=>D(c.actualEnd||c.end);
-// blend a #rrggbb colour toward white (used for fading past weeks)
 const mix=(hex,o)=>{const n=parseInt(hex.slice(1),16),f=v=>Math.round(255-(255-v)*o);
   return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`};
 const pc=(c,o=1)=>mix((PICS.find(p=>p.name==c.pic)||{color:'#eeeeee'}).color,o);
+// diagonal split with a thin white line between the two triangles
+const split=(a,b)=>`linear-gradient(to bottom right,${a} 48.3%,#fff 48.3%,#fff 51.7%,${b} 51.7%)`;
 const nextWork=n=>{let m=n+1;while(!WORKDAYS.includes(wd(m)))m++;return m};
 const allActions=()=>[...DEFAULT_ACTIONS,...st.actions];
 
@@ -194,7 +223,7 @@ function cell(f,n,o){
   const cs=st.cultures.filter(c=>c.flask==f);
   const en=cs.find(c=>eff(c)==n), ac=cs.find(c=>st0(c)<=n&&n<eff(c));
   let bg='',inner='',t='',cls='fc';
-  if(en&&ac){bg=`linear-gradient(135deg,${pc(en,o)} 50%,${pc(ac,o)} 50%)`;
+  if(en&&ac){bg=split(pc(en,o),pc(ac,o));
     inner=`<i class="tl">${tx(en,n)}</i><i class="br">${tx(ac,n)}</i>`;t=tip(en)+'\n'+tip(ac)}
   else if(en){bg=pc(en,o);inner=`<i class="ct">${tx(en,n)}</i>`;t=tip(en)}
   else if(ac){bg=pc(ac,o);inner=`<i class="ct">${tx(ac,n)}</i>`;t=tip(ac);
@@ -204,30 +233,46 @@ function cell(f,n,o){
   return `<td class="${cls}" data-f="${f}" data-n="${n}" style="${bg?'background:'+bg:''}" title="${esc(t)}">${inner}</td>`;
 }
 
-function render(){
-  const w=$('wrap'),sl=w.scrollLeft,sT=w.scrollTop;
-  const days=[];
-  for(let k=0;k<st.weeks;k++)for(const d of [0,2,4])days.push(D0+7*k+d);
+// builds the inside of the table for a list of days (used by the website and by the PDF)
+function tableHtml(days,w1,fade){
   const curWeek=Math.floor((TODAY-((wd(TODAY)+6)%7)-D0)/7);
-  $('t').style.width=(W1+W2+W3+CW*NFLASKS)+'px';
+  const wkOf=n=>Math.floor((n-D0)/7), cnt={};
+  days.forEach(n=>{const k=wkOf(n);cnt[k]=(cnt[k]||0)+1});
   let h='<thead><tr>'+
-    `<th class="h h1" style="width:${W1}px"></th>`+
+    `<th class="h h1" style="width:${w1}px"></th>`+
     `<th class="h h2" style="width:${W2}px"></th>`+
     `<th class="h h3" style="width:${W3}px"><span style="position:absolute;right:8px;top:50%;transform:translateY(-50%)">FLASK</span></th>`;
   for(let f=1;f<=NFLASKS;f++)h+=`<th style="width:${CW}px">${f}</th>`;
   h+='</tr></thead><tbody>';
-  days.forEach((n,i)=>{
-    const first=i%3==0, wk=Math.floor(i/3), back=curWeek-wk;
-    const o=back>0?Math.max(FADE_MIN,1-FADE_STEP*back):1;
+  let prev=null;
+  for(const n of days){
+    const wk=wkOf(n), first=wk!==prev; prev=wk;
+    const back=fade?curWeek-wk:0, o=back>0?Math.max(FADE_MIN,1-FADE_STEP*back):1;
     h+=`<tr class="${first?'wkstart':''}${n==TODAY?' today':''}" data-n="${n}" style="--o:${o}">`;
-    if(first)h+=`<td class="c1 wkc" rowspan="3"><span>WEEK ${wk+FIRST_WEEK_NUMBER}</span></td>`;
+    if(first)h+=`<td class="c1 wkc" rowspan="${cnt[wk]}"><span>WEEK ${wk+FIRST_WEEK_NUMBER}</span></td>`;
     h+=`<td class="c2">${fmt(n)}</td><td class="c3">${DAY[wd(n)]}</td>`;
     for(let f=1;f<=NFLASKS;f++)h+=cell(f,n,o);
     h+='</tr>';
-  });
-  $('t').innerHTML=h+'</tbody>';
+  }
+  return h+'</tbody>';
+}
+const tableWidth=w1=>w1+W2+W3+CW*NFLASKS;
+
+function render(){
+  const w=$('wrap'),sl=w.scrollLeft,sT=w.scrollTop;
+  const days=[];
+  for(let k=0;k<st.weeks;k++)for(const d of [0,2,4])days.push(D0+7*k+d);
+  $('t').style.width=tableWidth(W1)+'px';
+  $('t').innerHTML=tableHtml(days,W1,true);
   w.scrollLeft=sl;w.scrollTop=sT;
 }
+
+/* ---------- footer ---------- */
+(function(){
+  const a=(href,t,ext)=>`<a href="${esc(href)}"${ext?' target="_blank" rel="noopener noreferrer"':''}>${esc(t)}</a>`;
+  $('foot').innerHTML=`Created by ${esc(FOOTER.name)}, please contact ${a('mailto:'+FOOTER.email,FOOTER.emailText||FOOTER.email,false)}`+
+    FOOTER.links.map(l=>` | Link to ${a(l.href,l.text,true)}`).join('');
+})();
 
 /* ---------- validation ---------- */
 function check(o){
@@ -353,7 +398,6 @@ $('t').addEventListener('click',ev=>{
   const td=ev.target.closest('td.fc');
   if(td)openDlg(+td.dataset.f,+td.dataset.n);
 });
-// scroll so the current week is the first row under the header (earlier weeks stay above)
 function goToday(){
   const mon=TODAY-((wd(TODAY)+6)%7);
   const r=document.querySelector(`tr[data-n="${mon}"]`), w=$('wrap');
@@ -369,19 +413,63 @@ $('hist').onclick=()=>{
   dlg.innerHTML=`<h3>History (all batches)</h3><table class="ht"><tr><th>Flask</th><th>Exp</th><th>Type</th><th>PIC</th><th>Start</th><th>Planned end</th><th>Actual end</th></tr>${rows}</table><p><button id="hx">Close</button></p>`;
   $('hx').onclick=()=>dlg.close();dlg.showModal();
 };
-$('exp').onclick=()=>{const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(st,null,1)],{type:'application/json'}));
-  a.download='incubator-'+S(TODAY)+'.json';a.click()};
+
+/* ---------- export (.zip = backup .json + 12-page PDF) and import ---------- */
+const monthDays=(y,m)=>{const a=Date.UTC(y,m,1)/864e5,b=Date.UTC(y,m+1,1)/864e5,r=[];
+  for(let n=a;n<b;n++)if(WORKDAYS.includes(wd(n)))r.push(n);return r};
+function download(blob,name){
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+async function exportZip(){
+  if(typeof JSZip=='undefined'||typeof html2canvas=='undefined'||!window.jspdf){
+    alert('The export tools did not load (internet needed). Reload the page and try again.');return}
+  const btn=$('exp');btn.disabled=true;
+  try{
+    const date=S(TODAY), zip=new JSZip(), {jsPDF}=window.jspdf, root=$('pdfroot');
+    zip.file(`L4-72-backup-${date}.json`,JSON.stringify(
+      {format:'l472-shaker',version:2,exportedAt:new Date().toISOString(),state:st},null,1));
+    await document.fonts.ready;
+    let doc=null;
+    for(let m=0;m<12;m++){
+      btn.textContent=`Exporting… ${m+1}/12`;
+      root.innerHTML=`<h1 class="ttl">${MONTHS[m]} ${PDF_YEAR}</h1><div class="chiprow">${chipsHtml}</div>`+
+        `<div class="calbox"><table class="cal" style="width:${tableWidth(PDF_W1)}px">${tableHtml(monthDays(PDF_YEAR,m),PDF_W1,false)}</table></div>`;
+      const canvas=await html2canvas(root,{scale:2,backgroundColor:'#ffffff',logging:false,
+        windowWidth:root.scrollWidth+60,
+        onclone:d=>{const r=d.getElementById('pdfroot');r.style.left='0';r.style.top='0'}});
+      const w=canvas.width/2,h=canvas.height/2;
+      if(!doc)doc=new jsPDF({orientation:'landscape',unit:'px',format:[w,h],hotfixes:['px_scaling']});
+      else doc.addPage([w,h],'landscape');
+      doc.addImage(canvas.toDataURL('image/png'),'PNG',0,0,w,h);
+    }
+    zip.file(`L4-72-calendar-${PDF_YEAR}-${date}.pdf`,doc.output('arraybuffer'));
+    download(await zip.generateAsync({type:'blob'}),`L4-72-export-${date}.zip`);
+  }catch(e){alert('Export failed: '+(e.message||e))}
+  finally{root_clear();btn.disabled=false;btn.textContent='Export (.zip)'}
+}
+function root_clear(){$('pdfroot').innerHTML=''}
+$('exp').onclick=exportZip;
 $('imp').onclick=()=>{
   if(docRef&&!confirm('Import replaces the calendar for EVERYONE using it. Continue?'))return;
   $('file').click();
 };
 $('file').onchange=async e=>{
-  try{st=Object.assign(defaults(),JSON.parse(await e.target.files[0].text()));normalize();save();render()}
-  catch(x){alert('Invalid file')}
-  e.target.value='';
+  const f=e.target.files[0];e.target.value='';
+  if(!f)return;
+  try{
+    let txt;
+    if(/\.zip$/i.test(f.name)){
+      const z=await JSZip.loadAsync(f);
+      const j=Object.values(z.files).find(x=>/\.json$/i.test(x.name));
+      if(!j)throw new Error('no json');
+      txt=await j.async('string');
+    }else txt=await f.text();
+    const o=JSON.parse(txt);
+    st=Object.assign(defaults(),o.state||o);normalize();save();render();
+  }catch(x){alert('Could not read this file. Use a .zip or .json made by Export.')}
 };
-$('chips').innerHTML=PICS.map(p=>`<span class="chip" style="background:${p.color}">${esc(p.name)}</span>`).join('');
+$('chips').innerHTML=chipsHtml;
 render();goToday();initCloud();
 </script>
 </body>
