@@ -11,23 +11,25 @@
 :root{--rh:30px;--w1:30px;--w2:100px;--w3:46px}
 *{box-sizing:border-box}
 body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;height:100vh;background:#fff;color:#000}
-#title{margin:0;padding:12px 14px 4px;font-family:"Segoe UI Black",system-ui,"Segoe UI",Arial,sans-serif;font-weight:900;font-size:30px;line-height:1.1;letter-spacing:.3px}
-#bar{padding:6px 14px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#page{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 40px 32px}
+#title{margin:0;padding:24px 0 6px;text-align:center;font-family:"Segoe UI Black",system-ui,"Segoe UI",Arial,sans-serif;font-weight:900;font-size:30px;line-height:1.1;letter-spacing:.3px}
+#bar{padding:8px 0 16px;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
 #bar button{padding:4px 10px;cursor:pointer}
 #cloud{font-size:12px;color:#555}
 .chip{padding:2px 8px;border-radius:4px;color:#000;font-size:12px;margin-right:2px}
-#wrap{flex:1;overflow:auto;position:relative}
-#t{border-collapse:separate;border-spacing:0;table-layout:fixed}
+#wrap{flex:1;min-height:0;overflow:auto;position:relative}
+#t{border-collapse:separate;border-spacing:0;table-layout:fixed;margin:0 auto}
 th,td{height:var(--rh);padding:0;white-space:nowrap;background:#fff;border:0}
 thead th{position:sticky;top:0;z-index:4;background:#d9d9d9;color:#000;text-align:center;font-weight:700;border-right:2px solid #fff}
 thead th.h{z-index:6;border-right:0}
 th.h1{left:0}th.h2{left:var(--w1)}th.h3{left:calc(var(--w1) + var(--w2))}
+tbody tr{color:rgba(0,0,0,var(--o,1))}
 td.c1,td.c2,td.c3{position:sticky;z-index:2;background:#fff}
 td.c1{left:0;text-align:center}
 td.c2{left:var(--w1);font-style:italic;padding-left:2px}
 td.c3{left:calc(var(--w1) + var(--w2));font-weight:600;padding-left:4px}
 td.wkc span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px;font-weight:700}
-tr.wkstart td{border-top:.5px solid #000}
+tr.wkstart td{border-top:.5px solid rgba(0,0,0,var(--o,1))}
 tr.today td.c2,tr.today td.c3{background:#ffe97a}
 td.fc{position:relative;font-size:11px;overflow:hidden;cursor:pointer;border-right:2px solid #fff}
 td.fc:hover{outline:2px solid #06c;outline-offset:-2px}
@@ -45,26 +47,26 @@ dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;pa
 </style>
 </head>
 <body>
-<h1 id="title">L4-72 SHAKER INCUBATOR MANAGEMENT</h1>
-<div id="bar">
-  <button id="today">Go to today</button>
-  <button id="more">+10 weeks</button>
-  <button id="hist">History</button>
-  <button id="exp">Export</button>
-  <button id="imp">Import</button>
-  <input type="file" id="file" accept=".json" hidden>
-  <span id="chips"></span>
-  <span id="cloud"></span>
+<div id="page">
+  <h1 id="title">L4-72 SHAKER INCUBATOR MANAGEMENT</h1>
+  <div id="bar">
+    <button id="today">Go to this week</button>
+    <button id="more">+10 weeks</button>
+    <button id="hist">History</button>
+    <button id="exp">Export</button>
+    <button id="imp">Import</button>
+    <input type="file" id="file" accept=".json" hidden>
+    <span id="chips"></span>
+    <span id="cloud"></span>
+  </div>
+  <div id="wrap"><table id="t"></table></div>
 </div>
-<div id="wrap"><table id="t"></table></div>
 <dialog id="dlg"></dialog>
 <dialog id="login"></dialog>
 
 <script>
 /* ================= SETTINGS YOU CAN EDIT ================= */
-// Paste your Firebase config here (see setup steps), e.g.
-// const FIREBASE_CONFIG = {apiKey:"...", authDomain:"...", projectId:"...", appId:"..."};
-const FIREBASE_CONFIG {
+const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCo46qxhL1fbERSx_ep8ZqnIM4Uy6sX_Ko",
   authDomain: "l472shakerincubator.firebaseapp.com",
   projectId: "l472shakerincubator",
@@ -78,7 +80,10 @@ const LAB_EMAIL = 'shaker@l472.app';   // the user you created in Firebase Authe
 const NFLASKS = 20;
 const FIRST_MONDAY = '2026-12-28';   // must be a Monday
 const FIRST_WEEK_NUMBER = 1;
+const MIN_WEEKS = 53;                // 53 weeks = whole of 2027
 const WORKDAYS = [1,3,5];            // 1=Mon 3=Wed 5=Fri
+const FADE_STEP = 0.15;              // opacity lost per week in the past
+const FADE_MIN  = 0.4;               // lowest opacity (40%)
 
 const PICS = [
   {name:'Shared',          color:'#FFC58A'},  // light orange
@@ -112,7 +117,7 @@ const COMPAT = {
 function customRules(o, others){ return ''; }
 /* ========================================================= */
 
-const W1=30,W2=100,W3=46,CW=130;
+const W1=30,W2=100,W3=46,CW=130,HEADER_H=30;
 const RS=document.documentElement.style;
 RS.setProperty('--w1',W1+'px');RS.setProperty('--w2',W2+'px');RS.setProperty('--w3',W3+'px');
 
@@ -127,9 +132,11 @@ const wd=n=>new Date(n*864e5).getUTCDay();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const now=new Date(), TODAY=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5;
 const D0=D(FIRST_MONDAY);
-const defaults=()=>({cultures:[],weeks:40,exps:[],actions:[],tfa:{},notes:{}});
+const defaults=()=>({cultures:[],weeks:MIN_WEEKS,exps:[],actions:[],tfa:{},notes:{}});
 let st=defaults();
+const normalize=()=>{st.weeks=Math.max(+st.weeks||0,MIN_WEEKS)};
 try{const x=JSON.parse(localStorage.getItem(KEY));if(x)st=Object.assign(defaults(),x)}catch(e){}
+normalize();
 
 /* ---------- saving: this browser + shared cloud ---------- */
 let docRef=null, cloudReady=false;
@@ -158,7 +165,7 @@ function initCloud(){
     docRef.onSnapshot(snap=>{
       if(snap.metadata.hasPendingWrites)return;
       if(snap.exists){
-        try{st=Object.assign(defaults(),JSON.parse(snap.data().data));saveLocal();render()}catch(e){}
+        try{st=Object.assign(defaults(),JSON.parse(snap.data().data));normalize();saveLocal();render()}catch(e){}
       }else docRef.set({data:JSON.stringify(st),updated:Date.now()});
       cloudReady=true;setCloud('☁ Shared & synced');
     },err=>setCloud('⚠ Sync error: '+err.code));
@@ -168,7 +175,10 @@ function initCloud(){
 /* ---------- helpers ---------- */
 const st0=c=>D(c.start);
 const eff=c=>D(c.actualEnd||c.end);
-const pc=c=>(PICS.find(p=>p.name==c.pic)||{color:'#eee'}).color;
+// blend a #rrggbb colour toward white (used for fading past weeks)
+const mix=(hex,o)=>{const n=parseInt(hex.slice(1),16),f=v=>Math.round(255-(255-v)*o);
+  return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`};
+const pc=(c,o=1)=>mix((PICS.find(p=>p.name==c.pic)||{color:'#eeeeee'}).color,o);
 const nextWork=n=>{let m=n+1;while(!WORKDAYS.includes(wd(m)))m++;return m};
 const allActions=()=>[...DEFAULT_ACTIONS,...st.actions];
 
@@ -180,14 +190,14 @@ const tx=(c,n)=>{
 };
 const tip=c=>`${c.type} ${c.exp} | ${c.pic} | ${fmtS(c.start)} → ${fmtS(c.end)}${c.actualEnd?' (terminated '+fmtS(c.actualEnd)+')':''}`;
 
-function cell(f,n){
+function cell(f,n,o){
   const cs=st.cultures.filter(c=>c.flask==f);
   const en=cs.find(c=>eff(c)==n), ac=cs.find(c=>st0(c)<=n&&n<eff(c));
   let bg='',inner='',t='',cls='fc';
-  if(en&&ac){bg=`linear-gradient(135deg,${pc(en)} 50%,${pc(ac)} 50%)`;
+  if(en&&ac){bg=`linear-gradient(135deg,${pc(en,o)} 50%,${pc(ac,o)} 50%)`;
     inner=`<i class="tl">${tx(en,n)}</i><i class="br">${tx(ac,n)}</i>`;t=tip(en)+'\n'+tip(ac)}
-  else if(en){bg=pc(en);inner=`<i class="ct">${tx(en,n)}</i>`;t=tip(en)}
-  else if(ac){bg=pc(ac);inner=`<i class="ct">${tx(ac,n)}</i>`;t=tip(ac);
+  else if(en){bg=pc(en,o);inner=`<i class="ct">${tx(en,n)}</i>`;t=tip(en)}
+  else if(ac){bg=pc(ac,o);inner=`<i class="ct">${tx(ac,n)}</i>`;t=tip(ac);
     if(ac.type!='TF'&&st0(ac)<n)cls+=' blk'}
   const nt=st.notes[f+'|'+n];
   if(nt){inner+=`<i class="${inner?'br':'ct'}">✎ ${esc(nt)}</i>`;t+=(t?'\n':'')+'Note: '+nt}
@@ -195,8 +205,10 @@ function cell(f,n){
 }
 
 function render(){
+  const w=$('wrap'),sl=w.scrollLeft,sT=w.scrollTop;
   const days=[];
-  for(let w=0;w<st.weeks;w++)for(const k of [0,2,4])days.push(D0+7*w+k);
+  for(let k=0;k<st.weeks;k++)for(const d of [0,2,4])days.push(D0+7*k+d);
+  const curWeek=Math.floor((TODAY-((wd(TODAY)+6)%7)-D0)/7);
   $('t').style.width=(W1+W2+W3+CW*NFLASKS)+'px';
   let h='<thead><tr>'+
     `<th class="h h1" style="width:${W1}px"></th>`+
@@ -205,14 +217,16 @@ function render(){
   for(let f=1;f<=NFLASKS;f++)h+=`<th style="width:${CW}px">${f}</th>`;
   h+='</tr></thead><tbody>';
   days.forEach((n,i)=>{
-    const first=i%3==0;
-    h+=`<tr class="${first?'wkstart':''}${n==TODAY?' today':''}" data-n="${n}">`;
-    if(first)h+=`<td class="c1 wkc" rowspan="3"><span>WEEK ${Math.floor(i/3)+FIRST_WEEK_NUMBER}</span></td>`;
+    const first=i%3==0, wk=Math.floor(i/3), back=curWeek-wk;
+    const o=back>0?Math.max(FADE_MIN,1-FADE_STEP*back):1;
+    h+=`<tr class="${first?'wkstart':''}${n==TODAY?' today':''}" data-n="${n}" style="--o:${o}">`;
+    if(first)h+=`<td class="c1 wkc" rowspan="3"><span>WEEK ${wk+FIRST_WEEK_NUMBER}</span></td>`;
     h+=`<td class="c2">${fmt(n)}</td><td class="c3">${DAY[wd(n)]}</td>`;
-    for(let f=1;f<=NFLASKS;f++)h+=cell(f,n);
+    for(let f=1;f<=NFLASKS;f++)h+=cell(f,n,o);
     h+='</tr>';
   });
   $('t').innerHTML=h+'</tbody>';
+  w.scrollLeft=sl;w.scrollTop=sT;
 }
 
 /* ---------- validation ---------- */
@@ -339,9 +353,12 @@ $('t').addEventListener('click',ev=>{
   const td=ev.target.closest('td.fc');
   if(td)openDlg(+td.dataset.f,+td.dataset.n);
 });
+// scroll so the current week is the first row under the header (earlier weeks stay above)
 function goToday(){
-  const r=document.querySelector(`tr[data-n="${TODAY}"]`)||document.querySelector('tr[data-n]');
-  const w=$('wrap');w.scrollTop=r.getBoundingClientRect().top-w.getBoundingClientRect().top+w.scrollTop-60;
+  const mon=TODAY-((wd(TODAY)+6)%7);
+  const r=document.querySelector(`tr[data-n="${mon}"]`), w=$('wrap');
+  if(!r){w.scrollTop=mon>D0?w.scrollHeight:0;return}
+  w.scrollTop=r.getBoundingClientRect().top-w.getBoundingClientRect().top+w.scrollTop-HEADER_H;
 }
 $('today').onclick=goToday;
 $('more').onclick=()=>{st.weeks+=10;save();render()};
@@ -360,7 +377,7 @@ $('imp').onclick=()=>{
   $('file').click();
 };
 $('file').onchange=async e=>{
-  try{st=Object.assign(defaults(),JSON.parse(await e.target.files[0].text()));save();render()}
+  try{st=Object.assign(defaults(),JSON.parse(await e.target.files[0].text()));normalize();save();render()}
   catch(x){alert('Invalid file')}
   e.target.value='';
 };
