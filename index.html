@@ -81,6 +81,18 @@ dialog label.chk input{width:auto}
 .alt{border-collapse:collapse;width:100%;margin:6px 0 16px;table-layout:auto}
 .alt th,.alt td{border:1px solid #bbb;padding:4px 8px;text-align:left;height:auto;white-space:normal;background:#fff;position:static}
 .alt th{background:#d9d9d9}
+
+/* red box fix: keeps the date cell solid so no red line shows through when scrolling */
+tr.fr td.c2{border:0;border-radius:0}
+tr.fr td.c2::after{content:"";position:absolute;inset:0;border:.5px solid #ff0000;border-right:0;border-radius:12px 0 0 12px;pointer-events:none}
+
+/* history popup: fixed title and buttons, only the table scrolls */
+dialog.hist{padding:0;overflow:hidden}
+dialog.hist[open]{display:flex;flex-direction:column}
+.hhead{position:static;margin:0;flex:none;background:#fff;padding:16px 16px 8px;text-align:center}
+.hfoot{position:static;margin:0;flex:none;background:#fff;padding:10px 16px;display:flex;justify-content:space-between;border-top:1px solid #eee}
+.hbody{flex:1;min-height:0;overflow:auto;padding:0 16px}
+  
 </style>
 </head>
 <body>
@@ -124,8 +136,9 @@ const DATABASE_ID = '(default)';       // the database name shown at the top of 
 
 // ---- FOOTER: "Created by NAME, please contact EMAIL | Link to TEXT | Link to TEXT" ----
 const FOOTER = {
-  name: 'REBECCA STEPHANIE',
-  email: 'r.stephanie@lumc.nl',     // becomes a mailto: link
+  concept: 'Fiona van Pul',                 // "Concept by ..."
+  name: 'Rebecca Stephanie',                    // "Created by ..."
+  email: 'r.stephanie@lumc.nl',        // email of Person 2 (becomes a mailto: link)
   emailText: '',                       // optional: text shown for the email link ('' = show the address)
   links: [                             // text = what people see, href = where it goes (opens in a new tab)
     {text: 'Gam Ordering 2026_2027',  href: 'https://lumconline.sharepoint.com/:x:/r/sites/MalariaProductionPlanning/_layouts/15/doc2.aspx?sourcedoc=%7B7f56a492-db3d-437a-9778-28ec3f5b3f61%7D&action=edit&activeCell=%27Gam%20Order%20Form%27!Q260&wdinitialsession=a4a8acd8-c9cf-6112-e0e8-63811722bd0e&wdrldsc=4&wdrldc=1&wdrldr=AccessTokenExpiredWarningUnauthenticated%2CRefreshin'},
@@ -138,10 +151,10 @@ const ALMANAC_TITLE = 'PARASITE LINES ALMANAC';
 const ALMANAC_TEXT_WT = '<p>Wildtype parasite lines available in the lab. This table is fixed and is edited directly in the code.</p>';
 const ALMANAC_TEXT_TR = '<p>Parasite lines generated in the lab. This table is built automatically from the open calendar (Experiment Number, Parasite Strain, Mother line and Notes as entered when a culture is set up).</p>';
 const WILDTYPES = [                    // MOCK ENTRIES: replace with your own
-  {exp: '1001', strain: 'Mock wildtype strain A'},
-  {exp: '1002', strain: 'Mock wildtype strain B'},
-  {exp: '1003', strain: 'Mock wildtype strain C'},
-  {exp: '1004', strain: 'Mock wildtype strain D'}
+  {exp: '9002', strain: 'PfNF54'},
+  {exp: '7004', strain: 'PfNF135'},
+  {exp: '3001', strain: 'PfNF175'},
+  {exp: '6004', strain: 'Pf3D7'}
 ];
 
 // ---- CALENDARS: one calendar = one year. The first one is stored as "main". ----
@@ -248,7 +261,7 @@ async function fsCall(method,body,id=calId){
   let j=null;try{j=await r.json()}catch(e){}
   if(r.ok)return j;
   const msg=(j&&j.error&&j.error.message)||r.statusText||'error';
-  if(r.status==404&&method=='GET'&&/not found/i.test(msg)&&!/database/i.test(msg))return null;   // no calendar saved yet
+   if(r.status==404&&method=='GET'&&/^Document .* not found/i.test(msg))return null;   // no calendar saved yet
   const e=new Error('HTTP '+r.status+': '+msg);e.code=r.status;throw e;
 }
 async function readDoc(){
@@ -445,10 +458,10 @@ function render(){
 /* ---------- footer ---------- */
 (function(){
   const a=(href,t,ext)=>`<a href="${esc(href)}"${ext?' target="_blank" rel="noopener noreferrer"':''}>${esc(t)}</a>`;
-  $('foot').innerHTML=`Created by ${esc(FOOTER.name)}, please contact ${a('mailto:'+FOOTER.email,FOOTER.emailText||FOOTER.email,false)}`+
+  $('foot').innerHTML=`Concept by ${esc(FOOTER.concept)} | Created by ${esc(FOOTER.name)}, please contact ${a('mailto:'+FOOTER.email,FOOTER.emailText||FOOTER.email,false)}`+
     FOOTER.links.map(l=>` | Link to ${a(l.href,l.text,true)}`).join('');
 })();
-
+  
 /* ---------- almanac ---------- */
 function openAlmanac(){
   const A=$('alm'), wt=new Set(WILDTYPES.map(w=>String(w.exp)));
@@ -1017,6 +1030,17 @@ $('file').onchange=async e=>{
   }catch(x){alert('Could not read this file. Use a .zip or .json made by Export.')}
 };
 refreshChips();render();goToday();initCloud();
+/* History popup (replaces the earlier version) */
+$('hist').onclick=()=>{
+  const dlg=$('dlg');dlg.style.width='880px';dlg.className='hist';
+  const rows=sortedCultures().map(c=>
+    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${esc(c.strain||'')}</td><td>${c.type}</td><td>${esc(c.mother||'')}</td><td>${esc(c.pic)}</td><td>${fmtS(c.start)}</td><td>${fmtS(c.actualEnd||c.end)}</td><td>${c.noTrans?'Not for transmission':''}</td></tr>`).join('');
+  dlg.innerHTML=`<div class="hhead"><h3>History (all batches)</h3></div>
+   <div class="hbody"><table class="ht"><tr><th>Flask</th><th>Exp</th><th>Strain</th><th>Type</th><th>Mother</th><th>PIC</th><th>Start</th><th>End</th><th>Note</th></tr>${rows}</table></div>
+   <div class="hfoot"><button id="hx">Close</button><button id="hcsv">Export .csv</button></div>`;
+  $('hx').onclick=()=>dlg.close();$('hcsv').onclick=exportCsv;dlg.showModal();
+};
+$('dlg').addEventListener('close',()=>{$('dlg').className=''});
 </script>
 </body>
 </html>
