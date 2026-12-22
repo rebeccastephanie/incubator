@@ -6,12 +6,11 @@
 <title>L4-72 Shaker Incubator Management</title>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
-:root{--rh:30px;--w1:30px;--w2:100px;--w3:46px}
+:root{--rh:30px;--w1:38px;--w2:100px;--w3:46px}
 *{box-sizing:border-box}
 body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;height:100vh;background:#fff;color:#000}
 #page{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 40px 14px}
@@ -21,7 +20,7 @@ body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-
 #cloud{font-size:12px;color:#555}
 #selinfo{font-size:12px;color:#06c}
 #hint{text-align:center;font-size:11px;color:#777;padding:0 0 10px}
-.chip{padding:2px 8px;border-radius:4px;color:#000;font-size:12px;margin-right:2px}
+.chip{padding:2px 8px;border-radius:4px;color:#000;font-size:12px;margin-right:2px;cursor:pointer}
 .calbox{border:.5px solid #000;border-radius:12px;padding:5px;background:none}
 #calbox{flex:1;min-height:0;display:flex;flex-direction:column}
 #wrap{flex:1;min-height:0;overflow:auto;position:relative;border-radius:7px}
@@ -36,27 +35,35 @@ th.h1{left:0}th.h2{left:var(--w1)}th.h3{left:calc(var(--w1) + var(--w2))}
 tbody tr{color:rgba(0,0,0,var(--o,1))}
 td.c1,td.c2,td.c3{position:sticky;z-index:2;background:#fff}
 td.c1{left:0;text-align:center}
-td.c2{left:var(--w1);font-style:italic;padding-left:2px}
+td.c2{left:var(--w1);font-style:italic;padding-left:4px}
 td.c3{left:calc(var(--w1) + var(--w2));font-weight:600;padding-left:4px}
 td.wkc span{display:inline-block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:12px;font-weight:700}
 tr.wkstart td{border-top:.5px solid rgba(0,0,0,var(--o,1))}
-tr.today td.c2,tr.today td.c3{background:#ffe97a}
-td.fc{position:relative;font-size:11px;overflow:hidden;cursor:pointer;border-right:2px solid #fff}
-td.fc[draggable="true"]{cursor:grab}
+/* red box around today's (or the next) culture-day */
+tr.fr td:not(.c1){border-top:.5px solid #ff0000;border-bottom:.5px solid #ff0000}
+tr.fr td.c2{border-left:.5px solid #ff0000;border-top-left-radius:12px;border-bottom-left-radius:12px}
+tr.fr td.fc:last-child{border-right:.5px solid #ff0000;border-top-right-radius:12px;border-bottom-right-radius:12px}
+tr.afterfr td:not(.c1){border-top:0}
+td.fc{position:relative;font-size:11px;overflow:hidden;cursor:pointer;border-right:2px solid #fff;user-select:none;-webkit-user-select:none}
 td.fc:hover{outline:2px solid #06c;outline-offset:-2px}
-td.fc.sel{outline:2px dashed #06c;outline-offset:-2px}
-td.fc.dropok{outline:3px solid #2a9d4b!important;outline-offset:-3px}
-td.fc.dropbad{outline:3px solid #d33!important;outline-offset:-3px}
 td.blk{cursor:not-allowed}
 td.fc i{font-style:normal;position:absolute;overflow:hidden}
 .ct{inset:0;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;padding:0 2px}
 .tl{left:3px;top:1px;max-width:96%;white-space:nowrap}.br{right:3px;bottom:1px;max-width:96%;white-space:nowrap}
+/* selection layer */
+#selLayer{position:absolute;left:0;top:0;width:0;height:0;z-index:1}
+.sbox{position:absolute;border:2px solid #06c;background:rgba(0,102,204,.08);pointer-events:none;box-sizing:border-box}
+.sbox.gok{border:2px dashed #2a9d4b;background:rgba(42,157,75,.1)}
+.sbox.gbad{border:2px dashed #d33;background:rgba(211,51,51,.1)}
+.eh{position:absolute;pointer-events:auto;cursor:move;background:transparent}
+.eh.t{left:0;right:0;top:-5px;height:10px}.eh.b{left:0;right:0;bottom:-5px;height:10px}
+.eh.l{top:0;bottom:0;left:-5px;width:10px}.eh.r{top:0;bottom:0;right:-5px;width:10px}
 .pdf{position:absolute;left:-30000px;top:0;background:#fff;padding:30px 40px;width:max-content}
 .pdf thead th,.pdf td.c1,.pdf td.c2,.pdf td.c3{position:relative;left:auto;top:auto}
 .pdf td.wkc span{writing-mode:horizontal-tb;transform:none}
-.pdf tr.today td.c2,.pdf tr.today td.c3{background:#fff}
 .chiprow{text-align:center;padding:8px 0 16px}
 dialog{border:1px solid #888;border-radius:8px;padding:16px;max-height:92vh;overflow:auto}
+dialog h3{margin:0 0 10px;font-size:18px;font-weight:700}
 dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;padding:3px}
 dialog label.chk{display:flex;align-items:center;gap:6px;white-space:nowrap}
 dialog label.chk input{width:auto}
@@ -66,6 +73,9 @@ dialog label.chk input{width:auto}
 .warn{background:#fff3cd;padding:6px;margin:6px 0;border-radius:4px;font-size:13px}
 #err{color:#c00;min-height:1.2em;margin:4px 0}
 .ht{table-layout:auto;border-collapse:collapse}.ht td,.ht th{border:1px solid #ccc;padding:2px 6px;height:auto;background:#fff;position:static}
+.hhead{position:sticky;top:0;z-index:3;background:#fff;margin:-16px -16px 8px;padding:16px 16px 8px;text-align:center}
+.hhead h3{margin:0}
+.hfoot{position:sticky;bottom:0;z-index:3;background:#fff;margin:8px -16px -16px;padding:10px 16px;display:flex;justify-content:space-between;border-top:1px solid #eee}
 #alm{width:min(720px,92vw)}
 .almt{margin:0 0 8px;font-family:"Segoe UI Black",system-ui,"Segoe UI",Arial,sans-serif;font-weight:900;font-size:22px}
 .alt{border-collapse:collapse;width:100%;margin:6px 0 16px;table-layout:auto}
@@ -78,7 +88,7 @@ dialog label.chk input{width:auto}
   <h1 class="ttl">L4-72 SHAKER INCUBATOR MANAGEMENT</h1>
   <div id="bar">
     <button id="today">Go to this week</button>
-    <button id="more">+10 weeks</button>
+    <button id="cal">Change calendar</button>
     <button id="hist">History</button>
     <button id="exp">Export (.zip)</button>
     <button id="imp">Import</button>
@@ -89,8 +99,8 @@ dialog label.chk input{width:auto}
     <button id="diag">Cloud check</button>
     <span id="selinfo"></span>
   </div>
-  <div id="hint">Drag the first cell of a batch to move it · Shift+click selects actions (Alt/Option+click selects a block) · drag them to another day in the same flask · Esc clears</div>
-  <div class="calbox" id="calbox"><div id="wrap"><table id="t" class="cal"></table></div></div>
+  <div id="hint">Click a cell to open it · Cmd/Ctrl+click selects · Shift+click extends a block · drag to select a block · drag the blue edge (or a selected batch/action) to move · Cmd/Ctrl+Alt+click on a Gam selects its series · Esc clears</div>
+  <div class="calbox" id="calbox"><div id="wrap"><div id="selLayer"></div><table id="t" class="cal"></table></div></div>
   <div id="foot"></div>
 </div>
 <div id="pdfroot" class="pdf"></div>
@@ -101,15 +111,16 @@ dialog label.chk input{width:auto}
 <script>
 /* ================= SETTINGS YOU CAN EDIT ================= */
 const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyCo46qxhL1fbERSx_ep8ZqnIM4Uy6sX_Ko",
-  authDomain: "l472shakerincubator.firebaseapp.com",
-  projectId: "l472shakerincubator",
-  storageBucket: "l472shakerincubator.firebasestorage.app",
-  messagingSenderId: "479874153204",
-  appId: "1:479874153204:web:9f74e71558fdc684b37ca1",
-  measurementId: "G-4LD9TV7KVP"
+  apiKey: "AIzaSyCWqsl2ZIBV5FNsORAKUkLFKfBEKFjd7aY",
+  authDomain: "l472-shaker.firebaseapp.com",
+  projectId: "l472-shaker",
+  storageBucket: "l472-shaker.firebasestorage.app",
+  messagingSenderId: "730803362613",
+  appId: "1:730803362613:web:75dd75e7546a8c579a8a7c"
+// I haven't gotten this in the new Firebase??//  measurementId: "G-4LD9TV7KVP"
 };
 const LAB_EMAIL = 'shaker@l472.app';   // the user you created in Firebase Authentication
+const DATABASE_ID = '(default)';       // the database name shown at the top of the Firestore Data tab
 
 // ---- FOOTER: "Created by NAME, please contact EMAIL | Link to TEXT | Link to TEXT" ----
 const FOOTER = {
@@ -125,24 +136,27 @@ const FOOTER = {
 // ---- PARASITE LINES ALMANAC (text above each table can contain simple HTML) ----
 const ALMANAC_TITLE = 'PARASITE LINES ALMANAC';
 const ALMANAC_TEXT_WT = '<p>Wildtype parasite lines available in the lab. This table is fixed and is edited directly in the code.</p>';
-const ALMANAC_TEXT_TR = '<p>Parasite lines generated in the lab. This table is built automatically from the calendar (Experiment Number, Parasite Strain, Mother line and Notes as entered when a culture is set up).</p>';
+const ALMANAC_TEXT_TR = '<p>Parasite lines generated in the lab. This table is built automatically from the open calendar (Experiment Number, Parasite Strain, Mother line and Notes as entered when a culture is set up).</p>';
 const WILDTYPES = [                    // MOCK ENTRIES: replace with your own
-  {exp: '9002', strain: 'NF54'},
-  {exp: '7004', strain: 'NF135'},
-  {exp: '3001', strain: 'NF175'},
-  {exp: '6004', strain: '3D7'}
+  {exp: '1001', strain: 'Mock wildtype strain A'},
+  {exp: '1002', strain: 'Mock wildtype strain B'},
+  {exp: '1003', strain: 'Mock wildtype strain C'},
+  {exp: '1004', strain: 'Mock wildtype strain D'}
 ];
 
+// ---- CALENDARS: one calendar = one year. The first one is stored as "main". ----
+const MAIN_YEAR = 2027;
+const MAIN_START = '2026-12-21';     // first Monday shown in that calendar (this week); must be a Monday
+const MAIN_FIRST_WEEK = -1;          // label of its first week (Week 0 is skipped: next week is Week 1)
+
 const NFLASKS = 20;
-const FIRST_MONDAY = '2026-12-28';   // must be a Monday
-const FIRST_WEEK_NUMBER = 1;
-const MIN_WEEKS = 53;                // 53 weeks = whole of 2027
 const WORKDAYS = [1,3,5];            // 1=Mon 3=Wed 5=Fri
 const FADE_STEP = 0.15;              // opacity lost per week in the past
 const FADE_MIN  = 0.4;               // lowest opacity (40%)
 const MAX_GAM_CYCLES = 26;           // longest "multiple Gam" chain offered (14 days each)
 
-const PICS = [
+// default PICs (names/colours can also be changed on the page by clicking a chip)
+const DEFAULT_PICS = [
   {name:'Shared',          color:'#FFC58A'},  // light orange
   {name:'Rebecca',         color:'#CDEBB8'},
   {name:'Annie/Lili',      color:'#E3C6EC'},
@@ -166,7 +180,7 @@ const CC_ACTIONS = ['Sync'];                                                    
 function customRules(o, others){ return ''; }   // extra rules: return a message to block saving, or ''
 /* ========================================================= */
 
-const W1=30,W2=100,W3=46,CW=130,HEADER_H=30,PDF_W1=66;
+const W1=38,W2=100,W3=46,CW=130,HEADER_H=30,PDF_W1=66;
 const RS=document.documentElement.style;
 RS.setProperty('--w1',W1+'px');RS.setProperty('--w2',W2+'px');RS.setProperty('--w3',W3+'px');
 
@@ -182,39 +196,90 @@ const wd=n=>new Date(n*864e5).getUTCDay();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout after '+ms/1000+'s')),ms))]);
 const now=new Date(), TODAY=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5;
-const PDF_YEAR=Math.max(2027,now.getFullYear());
-const D0=D(FIRST_MONDAY);
-// row index of a Mon/Wed/Fri day and back (used when dragging actions by whole rows)
+const nextWorkFrom=n=>{let m=n;while(!WORKDAYS.includes(wd(m)))m++;return m};
+const nextWork=n=>nextWorkFrom(n+1);
+const focusDay=()=>nextWorkFrom(TODAY);   // today if it is a culture-day, otherwise the next one
+
+/* ---------- calendars (one per year) ---------- */
+const CALKEY=KEY+'_cal';
+const calYear=id=>id=='main'?MAIN_YEAR:+id.slice(1);
+const calStart=id=>{if(id=='main')return D(MAIN_START);const j=Date.UTC(calYear(id),0,1)/864e5;return j-((wd(j)+6)%7)};
+const calFirstWeek=id=>id=='main'?MAIN_FIRST_WEEK:1;
+const calMinWeeks=id=>Math.floor((Date.UTC(calYear(id),11,31)/864e5-calStart(id))/7)+1;
+const localKey=id=>id=='main'?KEY:KEY+'_'+id;
+let calId='main';try{calId=localStorage.getItem(CALKEY)||'main'}catch(e){}
+if(!/^(main|y\d{4})$/.test(calId))calId='main';
+let D0=calStart(calId);
+const weekLabel=k=>{const f=calFirstWeek(calId);let v=f+k;if(f<0&&v>=0)v++;return v};
 const dayIdx=n=>{const w=Math.floor((n-D0)/7),o=(n-D0)-7*w;return 3*w+(o==0?0:o==2?1:2)};
 const dayAt=i=>D0+7*Math.floor(i/3)+[0,2,4][((i%3)+3)%3];
-const chipsHtml=PICS.map(p=>`<span class="chip" style="background:${p.color}">${esc(p.name)}</span>`).join('');
-const defaults=()=>({cultures:[],weeks:MIN_WEEKS,exps:[],actions:[],tfa:{},notes:{}});
-let st=defaults();
-const normalize=()=>{st.weeks=Math.max(+st.weeks||0,MIN_WEEKS)};
-try{const x=JSON.parse(localStorage.getItem(KEY));if(x)st=Object.assign(defaults(),x)}catch(e){}
-normalize();
 
-/* ---------- saving: this browser + shared cloud ---------- */
-let docRef=null, cloudReady=false, pending=0, pushT=null, syncing=false, unsub=null;
-const dirtyKey=KEY+'_dirty', seenKey=KEY+'_seen';
-const isDirty=()=>{try{return localStorage.getItem(dirtyKey)=='1'}catch(e){return false}};
-const setDirty=b=>{try{b?localStorage.setItem(dirtyKey,'1'):localStorage.removeItem(dirtyKey)}catch(e){}};
-try{if(localStorage.getItem(seenKey)==null){if(st.cultures.length)setDirty(true);localStorage.setItem(seenKey,'1')}}catch(e){}
+const defaults=()=>({cultures:[],weeks:calMinWeeks(calId),exps:[],actions:[],tfa:{},notes:{}});
+let st=defaults();
+const normalize=()=>{st.weeks=Math.max(+st.weeks||0,calMinWeeks(calId))};
+const dirtyKey=()=>localKey(calId)+'_dirty';
+const isDirty=()=>{try{return localStorage.getItem(dirtyKey())=='1'}catch(e){return false}};
+const setDirty=b=>{try{b?localStorage.setItem(dirtyKey(),'1'):localStorage.removeItem(dirtyKey())}catch(e){}};
+function loadLocal(){
+  st=defaults();
+  try{const x=JSON.parse(localStorage.getItem(localKey(calId)));if(x)st=Object.assign(defaults(),x)}catch(e){}
+  normalize();
+  try{const k=localKey(calId)+'_seen';if(localStorage.getItem(k)==null){if(st.cultures.length)setDirty(true);localStorage.setItem(k,'1')}}catch(e){}
+}
+loadLocal();
+
+/* ---------- PIC list (editable on the page) ---------- */
+const picList=()=>(st.pics&&st.pics.length?st.pics:DEFAULT_PICS);
+const chipsHtml=()=>picList().map((p,i)=>`<span class="chip" data-i="${i}" title="Click to change name and colour" style="background:${p.color}">${esc(p.name)}</span>`).join('');
+const refreshChips=()=>{$('chips').innerHTML=chipsHtml()};
+
+/* ---------- saving: this browser + shared cloud (database is reached over plain HTTPS) ---------- */
+let useCloud=false, cloudReady=false, pending=0, pushT=null, syncing=false, lastSeen=0, pollT=null, pushQ=Promise.resolve();
 const hhmm=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
 const setCloud=t=>{$('cloud').textContent=t};
-const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const saveLocal=()=>{try{localStorage.setItem(localKey(calId),JSON.stringify(st))}catch(e){}};
+const DB_URL=()=>`https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/${DATABASE_ID}/documents/planner`;
+async function fsCall(method,body,id=calId){
+  const u=firebase.auth().currentUser;
+  if(!u)throw new Error('not signed in');
+  const tok=await u.getIdToken();
+  const r=await withTimeout(fetch(DB_URL()+'/'+id,{method,headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json'},
+    body:body?JSON.stringify(body):undefined}),15000);
+  let j=null;try{j=await r.json()}catch(e){}
+  if(r.ok)return j;
+  const msg=(j&&j.error&&j.error.message)||r.statusText||'error';
+  if(r.status==404&&method=='GET'&&/not found/i.test(msg)&&!/database/i.test(msg))return null;   // no calendar saved yet
+  const e=new Error('HTTP '+r.status+': '+msg);e.code=r.status;throw e;
+}
+async function readDoc(){
+  const j=await fsCall('GET');
+  return j&&j.fields&&j.fields.data?{data:j.fields.data.stringValue,updated:+((j.fields.updated||{}).integerValue||0)}:null;
+}
+async function listCalendars(){
+  const tok=await firebase.auth().currentUser.getIdToken();
+  const r=await withTimeout(fetch(DB_URL()+'?pageSize=100&mask.fieldPaths=updated',{headers:{'Authorization':'Bearer '+tok}}),15000);
+  const j=await r.json();
+  if(!r.ok)throw new Error('HTTP '+r.status+': '+((j.error&&j.error.message)||''));
+  return (j.documents||[]).map(d=>d.name.split('/').pop()).filter(x=>x=='main'||/^y\d{4}$/.test(x));
+}
 function save(){
   saveLocal();setDirty(true);
-  if(docRef&&cloudReady)push();
-  else if(docRef)setCloud('⚠ Not connected – changes are only in this browser (click "Cloud check")');
+  if(useCloud&&cloudReady)push();
+  else if(useCloud)setCloud('⚠ Not connected – changes are only in this browser (click "Cloud check")');
 }
 function push(){
   pending++;setCloud('☁ Saving…');
   clearTimeout(pushT);
   pushT=setTimeout(()=>setCloud('⚠ Not reaching the cloud – changes are only in this browser'),8000);
-  return docRef.set({data:JSON.stringify(st),updated:Date.now()})
-    .then(()=>{pending--;if(!pending){clearTimeout(pushT);setDirty(false);setCloud('☁ Shared & synced · saved '+hhmm())}return true})
-    .catch(e=>{pending--;clearTimeout(pushT);setCloud('⚠ Save failed: '+(e.code||e.message));return false});
+  const id=calId, text=JSON.stringify(st), stamp=Date.now();
+  const run=async()=>{
+    await fsCall('PATCH',{fields:{data:{stringValue:text},updated:{integerValue:String(stamp)}}},id);
+    if(id==calId)lastSeen=stamp;
+  };
+  const p=pushQ.then(run).then(
+    ()=>{pending--;if(!pending){clearTimeout(pushT);setDirty(false);setCloud('☁ Shared & synced · saved '+hhmm())}return true},
+    e=>{pending--;clearTimeout(pushT);setCloud('⚠ Save failed: '+e.message);return false});
+  pushQ=p;return p;
 }
 function askLogin(msg){
   const L=$('login');
@@ -227,31 +292,38 @@ function askLogin(msg){
   if(!L.open)L.showModal();
 }
 async function startSync(){
-  if(syncing||!docRef)return;syncing=true;
+  if(syncing||!useCloud)return;syncing=true;
   setCloud('Connecting…');
   try{
-    const snap=await withTimeout(docRef.get({source:'server'}),15000);
-    if(!snap.exists){ if(!(await push()))return }
+    const doc=await readDoc();
+    if(!doc){ if(!(await push()))return }
     else{
-      const remote=JSON.parse(snap.data().data);
+      lastSeen=doc.updated;
       if(isDirty()&&confirm("This browser has changes that were never saved to the shared calendar.\n\nOK = upload THIS browser's version (replaces the shared one)\nCancel = load the shared version (discards this browser's unsaved changes)")){
         if(!(await push()))return;
-      }else{st=Object.assign(defaults(),remote);normalize();saveLocal();setDirty(false);render()}
+      }else{st=Object.assign(defaults(),JSON.parse(doc.data));normalize();saveLocal();setDirty(false);render()}
     }
     cloudReady=true;if(!pending)setCloud('☁ Shared & synced · '+hhmm());
-    if(!unsub)unsub=docRef.onSnapshot(s=>{
-      if(s.metadata.hasPendingWrites||s.metadata.fromCache||pending||!s.exists)return;
-      try{st=Object.assign(defaults(),JSON.parse(s.data().data));normalize();saveLocal();render();setCloud('☁ Shared & synced · updated '+hhmm())}catch(e){}
-    },err=>setCloud('⚠ Sync error: '+err.code));
-  }catch(e){setCloud('⚠ Cannot reach the cloud ('+(e.code||e.message)+') – click "Cloud check"')}
+    if(!pollT)pollT=setInterval(pollCloud,15000);
+  }catch(e){setCloud('⚠ Cannot reach the cloud ('+e.message+') – click "Cloud check"')}
   finally{syncing=false}
 }
+// every 15 s (and when you return to the tab) look for changes made by other people
+async function pollCloud(){
+  if(!cloudReady||pending||syncing||document.hidden||document.querySelector('dialog[open]'))return;
+  try{
+    const doc=await readDoc();
+    if(doc&&doc.updated!==lastSeen&&!pending&&!isDirty()){
+      lastSeen=doc.updated;
+      st=Object.assign(defaults(),JSON.parse(doc.data));normalize();saveLocal();render();refreshChips();
+      setCloud('☁ Shared & synced · updated '+hhmm());
+    }else if(!pending&&!isDirty())setCloud('☁ Shared & synced · checked '+hhmm());
+  }catch(e){setCloud('⚠ Sync problem: '+e.message)}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollCloud()});
 function initCloud(){
   if(!FIREBASE_CONFIG||typeof firebase=='undefined'){setCloud('Local only (this browser, not shared)');return}
-  firebase.initializeApp(FIREBASE_CONFIG);
-  const db=firebase.firestore();
-  db.settings({experimentalForceLongPolling:true});   // works on networks that block streaming connections
-  docRef=db.collection('planner').doc('main');
+  firebase.initializeApp(FIREBASE_CONFIG);useCloud=true;
   setCloud(location.protocol=='file:'?'Connecting… (⚠ you opened the local file; use your github.io address)':'Connecting…');
   firebase.auth().onAuthStateChanged(u=>{
     if(!u){cloudReady=false;setCloud('Not signed in');askLogin();return}
@@ -262,25 +334,22 @@ async function diagnose(){
   const dlg=$('dlg');dlg.style.width='580px';
   dlg.innerHTML='<h3>Cloud check</h3><pre id="dg" style="white-space:pre-wrap;font-size:12px">Running…</pre><p><button id="dgr">Retry connection</button> <button id="dgx">Close</button></p>';
   $('dgx').onclick=()=>dlg.close();
-  $('dgr').onclick=()=>{dlg.close();if(typeof firebase!='undefined'&&firebase.apps.length&&firebase.auth().currentUser)startSync();else location.reload()};
+  $('dgr').onclick=()=>{dlg.close();if(useCloud&&firebase.auth().currentUser)startSync();else location.reload()};
   if(!dlg.open)dlg.showModal();
   const out=[],P=t=>{out.push(t);$('dg').textContent=out.join('\n')};
   P('Page: '+location.href);
   P('Browser online: '+navigator.onLine);
-  P('Project: '+(FIREBASE_CONFIG&&FIREBASE_CONFIG.projectId));
-  const ping=async u=>{try{await withTimeout(fetch(u,{mode:'no-cors',cache:'no-store'}),8000);return 'reachable'}catch(e){return 'BLOCKED or unreachable ('+e.message+')'}};
-  P('firestore.googleapis.com: '+await ping('https://firestore.googleapis.com/'));
-  P('identitytoolkit.googleapis.com: '+await ping('https://identitytoolkit.googleapis.com/'));
-  P('securetoken.googleapis.com: '+await ping('https://securetoken.googleapis.com/'));
-  const ok=typeof firebase!='undefined'&&firebase.apps.length;
-  const u=ok?firebase.auth().currentUser:null;
+  P('Project: '+(FIREBASE_CONFIG&&FIREBASE_CONFIG.projectId)+' | database: '+DATABASE_ID+' | calendar: '+calId);
+  try{await withTimeout(fetch('https://firestore.googleapis.com/',{mode:'no-cors',cache:'no-store'}),8000);P('firestore.googleapis.com: reachable')}
+  catch(e){P('firestore.googleapis.com: BLOCKED or unreachable ('+e.message+')')}
+  const u=useCloud?firebase.auth().currentUser:null;
   P('Signed in: '+(u?u.email:'NO'));
-  if(docRef&&u){
-    try{const s=await withTimeout(docRef.get({source:'server'}),12000);
-      P('Firestore read: OK ('+(s.exists?'calendar document found':'no calendar document yet – the database works')+')')}
-    catch(e){P('Firestore read FAILED: code='+(e.code||'?')+' | '+e.message)}
+  if(u){
+    try{const doc=await readDoc();
+      P('Database read: OK ('+(doc?'calendar found, last change '+new Date(doc.updated).toLocaleString():'no calendar saved yet – the database works')+')')}
+    catch(e){P('Database read FAILED: '+e.message)}
   }
-  P('Cloud ready: '+cloudReady+' | unsaved here: '+isDirty());
+  P('Cloud ready: '+cloudReady+' | unsaved changes in this browser: '+isDirty());
   P('Browser: '+navigator.userAgent);
 }
 
@@ -289,7 +358,7 @@ const st0=c=>D(c.start);
 const eff=c=>D(c.actualEnd||c.end);
 const mix=(hex,o)=>{const n=parseInt(hex.slice(1),16),f=v=>Math.round(255-(255-v)*o);
   return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`};
-const pc=(c,o=1)=>mix((PICS.find(p=>p.name==c.pic)||{color:'#eeeeee'}).color,o);
+const pc=(c,o=1)=>mix((picList().find(p=>p.name==c.pic)||{color:'#eeeeee'}).color,o);
 const split=(a,b)=>`linear-gradient(to bottom right,${a} 48.3%,#fff 48.3%,#fff 51.7%,${b} 51.7%)`;
 const allActions=()=>[...DEFAULT_ACTIONS,...st.actions];
 const endTxt=c=>(c.actualEnd||c.noTrans)?'Terminated':TYPES[c.type].endLabel;
@@ -305,6 +374,7 @@ const purge=c=>{
   Object.keys(st.tfa).forEach(k=>{if(k.startsWith(c.id+'|'))delete st.tfa[k]});
   for(let x=st0(c)+1;x<eff(c);x++)delete st.notes[c.flask+'|'+x];
 };
+// a series = Gams in the same flask that follow each other directly and have the same PIC
 function gamSeries(c){
   const g=st.cultures.filter(x=>x.type=='Gam'&&x.flask==c.flask&&x.exp==c.exp&&x.pic==c.pic).sort((a,b)=>st0(a)-st0(b));
   let a=g.findIndex(x=>x.id==c.id),b=a;
@@ -312,38 +382,12 @@ function gamSeries(c){
   while(b<g.length-1&&eff(g[b])==st0(g[b+1]))b++;
   return g.slice(a,b+1);
 }
-// what the lab knows about one Experiment Number (newest non-empty entry wins)
 function lineInfo(exp){
   const r={strain:'',notes:'',mother:''};
   st.cultures.filter(c=>String(c.exp)==String(exp)).sort((a,b)=>st0(a)-st0(b)).forEach(c=>{
     if(c.strain)r.strain=c.strain;if(c.notes)r.notes=c.notes;if(c.mother)r.mother=c.mother});
   return r;
 }
-
-/* ---------- selection of actions (for dragging) ---------- */
-const sel=new Set();let anchor=null;
-function updateSel(){
-  $('selinfo').innerHTML=sel.size?`${sel.size} action${sel.size>1?'s':''} selected <button id="selclr">Clear</button>`:'';
-  if(sel.size)$('selclr').onclick=clearSel;
-}
-function clearSel(){sel.clear();document.querySelectorAll('td.sel').forEach(x=>x.classList.remove('sel'));updateSel()}
-const keysOf=td=>(td.dataset.ak||'').split(',').filter(Boolean);
-function toggleSel(td){
-  const keys=keysOf(td);if(!keys.length)return;
-  const all=keys.every(k=>sel.has(k));
-  keys.forEach(k=>all?sel.delete(k):sel.add(k));
-  td.classList.toggle('sel',!all);anchor={f:+td.dataset.f,n:+td.dataset.n};updateSel();
-}
-function rectSel(td){
-  if(!anchor){toggleSel(td);return}
-  const f1=anchor.f,f2=+td.dataset.f,i1=dayIdx(anchor.n),i2=dayIdx(+td.dataset.n);
-  for(let f=Math.min(f1,f2);f<=Math.max(f1,f2);f++)for(let i=Math.min(i1,i2);i<=Math.max(i1,i2);i++){
-    const c=document.querySelector(`td.fc[data-f="${f}"][data-n="${dayAt(i)}"]`);
-    if(c&&keysOf(c).length){keysOf(c).forEach(k=>sel.add(k));c.classList.add('sel')}
-  }
-  updateSel();
-}
-document.addEventListener('keydown',e=>{if(e.key=='Escape'&&sel.size&&!document.querySelector('dialog[open]'))clearSel()});
 
 function cell(f,n,o){
   const cs=st.cultures.filter(c=>c.flask==f);
@@ -358,29 +402,30 @@ function cell(f,n,o){
   if(nt){inner+=`<i class="${inner?'br':'ct'}">✎ ${esc(nt)}</i>`;t+=(t?'\n':'')+'Note: '+nt}
   const keys=[en,ac].filter(c=>c&&c.type!='Gam'&&st.tfa[c.id+'|'+n]!==undefined).map(c=>c.id+'|'+n);
   const sc=ac&&st0(ac)==n?ac.id:'';
-  if(keys.some(k=>sel.has(k)))cls+=' sel';
-  return `<td class="${cls}" data-f="${f}" data-n="${n}" data-ak="${keys.join(',')}" data-sc="${sc}"${(keys.length||sc)?' draggable="true"':''} style="${bg?'background:'+bg:''}" title="${esc(t)}">${inner}</td>`;
+  return `<td class="${cls}" data-f="${f}" data-n="${n}" data-ak="${keys.join(',')}" data-sc="${sc}" style="${bg?'background:'+bg:''}" title="${esc(t)}">${inner}</td>`;
 }
 
-function tableHtml(days,w1,fade){
-  const curWeek=Math.floor((TODAY-((wd(TODAY)+6)%7)-D0)/7);
+function tableHtml(days,w1,fade,mark){
   const wkOf=n=>Math.floor((n-D0)/7), cnt={};
   days.forEach(n=>{const k=wkOf(n);cnt[k]=(cnt[k]||0)+1});
+  const focus=focusDay(), cur=wkOf(focus);
   let h='<thead><tr>'+
     `<th class="h h1" style="width:${w1}px"></th>`+
     `<th class="h h2" style="width:${W2}px"></th>`+
     `<th class="h h3" style="width:${W3}px"><span style="position:absolute;right:8px;top:50%;transform:translateY(-50%)">FLASK</span></th>`;
   for(let f=1;f<=NFLASKS;f++)h+=`<th style="width:${CW}px">${f}</th>`;
   h+='</tr></thead><tbody>';
-  let prev=null;
+  let prevWk=null,prevN=null;
   for(const n of days){
-    const wk=wkOf(n), first=wk!==prev; prev=wk;
-    const back=fade?curWeek-wk:0, o=back>0?Math.max(FADE_MIN,1-FADE_STEP*back):1;
-    h+=`<tr class="${first?'wkstart':''}${n==TODAY?' today':''}" data-n="${n}" style="--o:${o}">`;
-    if(first)h+=`<td class="c1 wkc" rowspan="${cnt[wk]}"><span>WEEK ${wk+FIRST_WEEK_NUMBER}</span></td>`;
+    const wk=wkOf(n), first=wk!==prevWk;
+    const back=fade?cur-wk:0, o=back>0?Math.max(FADE_MIN,1-FADE_STEP*back):1;
+    const cls=(first?'wkstart':'')+(mark&&n==focus?' fr':'')+(mark&&prevN===focus&&wd(focus)==5?' afterfr':'');
+    h+=`<tr class="${cls}" data-n="${n}" style="--o:${o}">`;
+    if(first)h+=`<td class="c1 wkc" rowspan="${cnt[wk]}"><span>WEEK ${weekLabel(wk)}</span></td>`;
     h+=`<td class="c2">${fmt(n)}</td><td class="c3">${DAY[wd(n)]}</td>`;
     for(let f=1;f<=NFLASKS;f++)h+=cell(f,n,o);
     h+='</tr>';
+    prevWk=wk;prevN=n;
   }
   return h+'</tbody>';
 }
@@ -391,8 +436,10 @@ function render(){
   const days=[];
   for(let k=0;k<st.weeks;k++)for(const d of [0,2,4])days.push(D0+7*k+d);
   $('t').style.width=tableWidth(W1)+'px';
-  $('t').innerHTML=tableHtml(days,W1,true);
+  $('t').innerHTML=tableHtml(days,W1,true,true);
   w.scrollLeft=sl;w.scrollTop=sT;
+  $('cal').textContent='Change calendar ('+calYear(calId)+')';
+  drawSel();
 }
 
 /* ---------- footer ---------- */
@@ -409,7 +456,7 @@ function openAlmanac(){
     .sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   const rows=exps.map(x=>{const i=lineInfo(x);
     return `<tr><td>${esc(x)}</td><td>${esc(i.strain)}</td><td>${esc(i.mother)}</td><td>${esc(i.notes)}</td></tr>`}).join('')
-    ||'<tr><td colspan="4"><i>No other parasite lines in the calendar yet.</i></td></tr>';
+    ||'<tr><td colspan="4"><i>No other parasite lines in this calendar yet.</i></td></tr>';
   A.innerHTML=`<h2 class="almt">${esc(ALMANAC_TITLE)}</h2>${ALMANAC_TEXT_WT}
    <table class="alt"><tr><th>Experiment Number</th><th>Parasite Strain</th></tr>
    ${WILDTYPES.map(w=>`<tr><td>${esc(w.exp)}</td><td>${esc(w.strain)}</td></tr>`).join('')}</table>
@@ -421,7 +468,6 @@ function openAlmanac(){
 }
 
 /* ---------- validation ---------- */
-const nextWork=n=>{let m=n+1;while(!WORKDAYS.includes(wd(m)))m++;return m};
 function sameDay(p,x){
   if(x.type=='Gam'&&p.type!='TF'&&x.exp==p.exp)return{};
   if(x.type=='TF'&&p.type!='TF'&&x.mother&&x.mother==p.exp)
@@ -437,7 +483,7 @@ function check(o,pool=st.cultures){
   const T=TYPES[o.type];
   if(T.fixed)o.end=S(D(o.start)+T.days);
   const s=D(o.start),pe=D(o.end),e=o.actualEnd?D(o.actualEnd):pe;
-  if(s<D0)return{err:'Start is before the first week of the calendar.'};
+  if(s<D0)return{err:'Start is before the first week of this calendar.'};
   if(!WORKDAYS.includes(wd(s)))return{err:'Start must be a Mon, Wed or Fri.'};
   if(!WORKDAYS.includes(wd(pe)))return{err:'End must be a Mon, Wed or Fri.'};
   if(pe<=s)return{err:'End must be after start.'};
@@ -469,10 +515,16 @@ function chainOptions(b){
 }
 
 /* ---------- moving batches ---------- */
-function moveCultures(list,newFlask,delta){
-  const ids=new Set(list.map(c=>c.id)), pool=st.cultures.filter(c=>!ids.has(c.id)), placed=[], warns=[];
-  const moved=list.map(c=>({...c,flask:newFlask,start:S(D(c.start)+delta),end:S(D(c.end)+delta),
+// items = [{c, flask, delta}]  (delta in calendar days)
+function moveCultures(items){
+  const ids=new Set(items.map(it=>it.c.id)), pool=st.cultures.filter(c=>!ids.has(c.id)), placed=[], warns=[];
+  const moved=items.map(({c,flask,delta})=>({...c,flask,start:S(D(c.start)+delta),end:S(D(c.end)+delta),
     actualEnd:c.actualEnd?S(D(c.actualEnd)+delta):''}));
+  for(const {c,delta} of items){
+    const bad=Object.keys(st.tfa).some(k=>k.startsWith(c.id+'|')&&!WORKDAYS.includes(wd(+k.split('|')[1]+delta)))
+      ||Object.keys(st.notes).some(k=>{const [f,n]=k.split('|').map(Number);return f==c.flask&&n>st0(c)&&n<eff(c)&&!WORKDAYS.includes(wd(n+delta))});
+    if(bad)return{err:`Actions or notes of ${c.type} ${c.exp} would land on a day that is not a Mon/Wed/Fri. Move it by whole weeks, or remove those first.`};
+  }
   for(const o of moved){
     const r=check(o,pool.concat(placed));
     if(r.err)return{err:r.err};
@@ -480,12 +532,12 @@ function moveCultures(list,newFlask,delta){
   }
   return{moved,warns};
 }
-function applyMove(list,moved,newFlask,delta){
-  const ids=new Set(list.map(c=>c.id)), tfa={}, notes={};
-  list.forEach(c=>{
+function applyMove(items,moved){
+  const ids=new Set(items.map(it=>it.c.id)), tfa={}, notes={};
+  items.forEach(({c,flask,delta})=>{
     Object.keys(st.tfa).forEach(k=>{if(k.startsWith(c.id+'|')){const n=+k.split('|')[1];tfa[c.id+'|'+(n+delta)]=st.tfa[k];delete st.tfa[k]}});
     for(let n=st0(c)+1;n<eff(c);n++){const k=c.flask+'|'+n;
-      if(st.notes[k]!==undefined){notes[newFlask+'|'+(n+delta)]=st.notes[k];delete st.notes[k]}}
+      if(st.notes[k]!==undefined){notes[flask+'|'+(n+delta)]=st.notes[k];delete st.notes[k]}}
   });
   moved.forEach(o=>{for(let n=st0(o)+1;n<eff(o);n++)delete st.notes[o.flask+'|'+n]});
   Object.assign(st.tfa,tfa);Object.assign(st.notes,notes);
@@ -493,14 +545,19 @@ function applyMove(list,moved,newFlask,delta){
   fitWeeks(moved);
 }
 function moveDlg(f,n,id,pre){
-  const dlg=$('dlg');dlg.style.width='440px';
+  const dlg=$('dlg');dlg.style.width='460px';
   const c=st.cultures.find(x=>x.id==id), ser=c.type=='Gam'?gamSeries(c):[c];
+  const idx=ser.findIndex(x=>x.id==c.id), rest=ser.slice(idx), lastEnd=fmt(eff(ser[ser.length-1]));
   const selF=pre?pre.flask:c.flask, selS=pre?pre.start:c.start;
   let h=`<h3>Move ${esc(c.exp)} ${c.type}</h3><p>The whole batch moves with its actions and notes. It only moves where every cell fits.</p>
    <label>To flask <select id="mF">${[...Array(NFLASKS)].map((_,i)=>`<option ${i+1==selF?'selected':''}>${i+1}</option>`).join('')}</select></label>
    <label>New start date <input type="date" id="mS" value="${selS}"></label>`;
-  if(ser.length>1)h+=`<label>What to move <select id="mW"><option value="one">Only this Gam (${fmtS(c.start)} → ${fmtS(c.end)})</option>
-   <option value="all">All ${ser.length} Gams of this series (${fmtS(ser[0].start)} → ${fmt(eff(ser[ser.length-1]))})</option></select></label>`;
+  if(ser.length>1){
+    h+=`<label>What to move <select id="mW"><option value="one">Only this Gam (${fmtS(c.start)} → ${fmtS(c.end)})</option>`;
+    if(idx>0&&idx<ser.length-1)h+=`<option value="from">This Gam and the ${ser.length-idx-1} after it (${fmtS(c.start)} → ${lastEnd})</option>`;
+    h+=`<option value="all">All ${ser.length} Gams of this series (${fmtS(ser[0].start)} → ${lastEnd})</option></select></label>
+     <small>A series = Gams in the same flask that follow each other directly and have the same PIC.</small>`;
+  }
   h+=`<div id="err"></div><button id="mok">Move</button> <button data-close>Cancel</button>`;
   dlg.innerHTML=h;
   dlg.querySelector('[data-close]').onclick=()=>dlg.close();
@@ -509,40 +566,88 @@ function moveDlg(f,n,id,pre){
     if(!s){$('err').textContent='Pick a new start date.';return}
     const delta=D(s)-st0(c);
     if(!delta&&fl==c.flask){$('err').textContent='Choose a different flask or date.';return}
-    const list=($('mW')&&$('mW').value=='all')?ser:[c];
-    const r=moveCultures(list,fl,delta);
+    const w=$('mW')?$('mW').value:'one', list=w=='all'?ser:w=='from'?rest:[c];
+    const items=list.map(x=>({c:x,flask:fl,delta}));
+    const r=moveCultures(items);
     if(r.err){$('err').textContent=r.err;return}
     if(r.warns.length&&!confirm('⚠ Warnings:\n\n• '+[...new Set(r.warns)].join('\n• ')+'\n\nMove anyway?'))return;
-    applyMove(list,r.moved,fl,delta);save();render();dlg.close();
+    applyMove(items,r.moved);save();render();dlg.close();
   };
   if(!dlg.open)dlg.showModal();
 }
 
-/* ---------- dragging (batches and actions) ---------- */
-let drag=null,lastT=null;
-function endDrag(){drag=null;if(lastT){lastT.classList.remove('dropok','dropbad');lastT=null}}
-function planDrop(td,d=drag){
-  const f2=+td.dataset.f,n2=+td.dataset.n;
-  if(d.kind=='batch'){
-    const c=st.cultures.find(x=>x.id==d.id);if(!c)return{err:'Batch not found.'};
-    const ser=c.type=='Gam'?gamSeries(c):[c];
-    if(ser.length>1)return{run:()=>moveDlg(f2,n2,c.id,{flask:f2,start:S(n2)})};
-    const delta=n2-st0(c);
-    if(!delta&&f2==c.flask)return{err:'That is the same place.'};
-    const r=moveCultures([c],f2,delta);
-    if(r.err)return r;
-    return{run:()=>{
-      if(r.warns.length&&!confirm('⚠ Warnings:\n\n• '+[...new Set(r.warns)].join('\n• ')+'\n\nMove anyway?'))return;
-      applyMove([c],r.moved,f2,delta);save();render();}};
+/* ---------- Excel-like selection and moving ---------- */
+let selRects=[], anchorCell=null, mode=null, lastPtr=null, autoT=null;
+const cellAt=(f,i)=>document.querySelector(`td.fc[data-f="${f}"][data-n="${dayAt(i)}"]`);
+const cf=td=>({f:+td.dataset.f,i:dayIdx(+td.dataset.n)});
+const rectOf=(a,b)=>({f1:Math.min(a.f,b.f),f2:Math.max(a.f,b.f),i1:Math.min(a.i,b.i),i2:Math.max(a.i,b.i)});
+const inRect=(r,p)=>p.f>=r.f1&&p.f<=r.f2&&p.i>=r.i1&&p.i<=r.i2;
+const sameRect=(a,b)=>a.f1==b.f1&&a.f2==b.f2&&a.i1==b.i1&&a.i2==b.i2;
+function cellFromXY(x,y){
+  for(const e of document.elementsFromPoint(x,y)){
+    if(e.matches('td.c1,td.c2,td.c3,thead th'))return null;
+    if(e.matches('td.fc'))return e;
   }
-  if(f2!==d.f)return{err:'Actions can only be moved to another day within the same flask.'};
-  const rowDelta=dayIdx(n2)-dayIdx(d.n);
-  if(!rowDelta)return{err:'That is the same day.'};
-  const moving=new Set(d.keys),newVals={};
-  for(const k of d.keys){
-    const [id,ns]=k.split('|'), c=st.cultures.find(x=>x.id==id);
+  return null;
+}
+function selItems(){
+  const B=new Map(),A=new Set();
+  for(const r of selRects){
+    st.cultures.forEach(c=>{if(c.flask>=r.f1&&c.flask<=r.f2){const i=dayIdx(st0(c));if(i>=r.i1&&i<=r.i2)B.set(c.id,c)}});
+    Object.keys(st.tfa).forEach(k=>{
+      const [id,ns]=k.split('|'),c=st.cultures.find(x=>x.id==id);
+      if(c&&c.type!='Gam'&&c.flask>=r.f1&&c.flask<=r.f2){const i=dayIdx(+ns);if(i>=r.i1&&i<=r.i2)A.add(k)}});
+  }
+  return{B:[...B.values()],A:[...A]};
+}
+function updateSel(){
+  const {B,A}=selItems(), bid=new Set(B.map(c=>String(c.id)));
+  const a=A.filter(k=>!bid.has(k.split('|')[0])).length;
+  $('selinfo').innerHTML=(B.length||a)?`${B.length} batch${B.length==1?'':'es'}${a?`, ${a} action${a==1?'':'s'}`:''} selected <button id="selclr">Clear</button>`:'';
+  if($('selclr'))$('selclr').onclick=clearSel;
+}
+function clearSel(){selRects=[];anchorCell=null;drawSel();updateSel()}
+function drawSel(ghost){
+  const L=$('selLayer'),wrap=$('wrap'),wr=wrap.getBoundingClientRect();
+  const box=(r,cls)=>{
+    const a=cellAt(r.f1,r.i1),b=cellAt(r.f2,r.i2);if(!a||!b)return '';
+    const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();
+    return `<div class="sbox ${cls}" style="left:${ra.left-wr.left+wrap.scrollLeft}px;top:${ra.top-wr.top+wrap.scrollTop}px;width:${rb.right-ra.left}px;height:${rb.bottom-ra.top}px">${cls==''?'<i class="eh t"></i><i class="eh b"></i><i class="eh l"></i><i class="eh r"></i>':''}</div>`;
+  };
+  let h='';
+  selRects.forEach(r=>h+=box(r,''));
+  if(ghost)selRects.forEach(r=>h+=box({f1:r.f1+ghost.df,f2:r.f2+ghost.df,i1:r.i1+ghost.di,i2:r.i2+ghost.di},ghost.ok?'gok':'gbad'));
+  L.innerHTML=h;
+}
+window.addEventListener('resize',()=>drawSel());
+document.addEventListener('keydown',e=>{if(e.key=='Escape'&&selRects.length&&!document.querySelector('dialog[open]'))clearSel()});
+
+// plan a move of everything in the selection by df flasks and di rows
+function planSel(df,di){
+  const {B,A}=selItems();
+  if(!B.length&&!A.length)return{err:'Nothing movable is selected: select a batch start cell or a cell with an action.'};
+  if(!df&&!di)return{err:'That is the same place.'};
+  const bid=new Set(B.map(c=>String(c.id)));
+  const A2=A.filter(k=>!bid.has(k.split('|')[0]));
+  if(A2.length&&df)return{err:'Actions can only move to another day within their own flask (move straight up or down).'};
+  const items=[];
+  for(const c of B){
+    const ni=dayIdx(st0(c))+di, fl=c.flask+df;
+    if(fl<1||fl>NFLASKS)return{err:`That would move a batch outside flasks 1–${NFLASKS}.`};
+    if(ni<0)return{err:'That would move a batch before the first week of this calendar.'};
+    items.push({c,flask:fl,delta:dayAt(ni)-st0(c)});
+  }
+  if(items.length==1&&!A2.length&&items[0].c.type=='Gam'&&gamSeries(items[0].c).length>1){
+    const it=items[0];
+    return{run:()=>{moveDlg(it.c.flask,st0(it.c),it.c.id,{flask:it.flask,start:S(st0(it.c)+it.delta)});return false}};
+  }
+  let moved=[],warns=[];
+  if(items.length){const r=moveCultures(items);if(r.err)return r;moved=r.moved;warns=r.warns}
+  const newVals={},moving=new Set(A2);
+  for(const k of A2){
+    const [id,ns]=k.split('|'),c=st.cultures.find(x=>x.id==id);
     if(!c)continue;
-    const i=dayIdx(+ns)+rowDelta;
+    const i=dayIdx(+ns)+di;
     if(i<0||i>=3*st.weeks)return{err:'That would move an action outside the calendar.'};
     const nn=dayAt(i);
     if(nn<st0(c)||nn>eff(c))return{err:`An action of ${c.type} ${c.exp} (flask ${c.flask}) would fall outside that culture (${fmtS(c.start)} → ${fmt(eff(c))}).`};
@@ -550,39 +655,106 @@ function planDrop(td,d=drag){
     if(st.tfa[nk]!==undefined&&!moving.has(nk))return{err:`Flask ${c.flask} already has an action on ${fmt(nn)}.`};
     newVals[nk]=st.tfa[k];
   }
-  return{run:()=>{d.keys.forEach(k=>delete st.tfa[k]);Object.assign(st.tfa,newVals);sel.clear();updateSel();save();render()}};
+  return{run:()=>{
+    if(warns.length&&!confirm('⚠ Warnings:\n\n• '+[...new Set(warns)].join('\n• ')+'\n\nMove anyway?'))return false;
+    if(items.length)applyMove(items,moved);
+    A2.forEach(k=>delete st.tfa[k]);Object.assign(st.tfa,newVals);
+    selRects=selRects.map(r=>({f1:Math.max(1,r.f1+df),f2:Math.min(NFLASKS,r.f2+df),i1:Math.max(0,r.i1+di),i2:Math.max(0,r.i2+di)}));
+    save();render();updateSel();return true}};
 }
-$('t').addEventListener('dragstart',ev=>{
-  const td=ev.target.closest&&ev.target.closest('td.fc');
-  if(!td){return}
-  const f=+td.dataset.f,n=+td.dataset.n,keys=keysOf(td);
-  if(keys.some(k=>sel.has(k)))drag={kind:'act',keys:[...sel],f,n};
-  else if(td.dataset.sc)drag={kind:'batch',id:td.dataset.sc,f,n};
-  else if(keys.length){clearSel();drag={kind:'act',keys,f,n}}
-  else{ev.preventDefault();return}
-  ev.dataTransfer.effectAllowed='move';
-  try{ev.dataTransfer.setData('text/plain','l472')}catch(e){}
-});
-$('t').addEventListener('dragover',ev=>{
-  if(!drag)return;
-  const td=ev.target.closest&&ev.target.closest('td.fc');
-  if(!td)return;
-  ev.preventDefault();ev.dataTransfer.dropEffect='move';
-  if(td!==lastT){
-    if(lastT)lastT.classList.remove('dropok','dropbad');
-    lastT=td;td.classList.add(planDrop(td).err?'dropbad':'dropok');
+function onMove(x,y){
+  if(!mode)return;
+  const td=cellFromXY(x,y);if(!td)return;
+  const p=cf(td);
+  if(mode.k=='sel'){
+    if(p.f!=mode.start.f||p.i!=mode.start.i)mode.moved=true;
+    if(mode.moved){
+      const r=rectOf(mode.start,p);
+      if(mode.add)selRects[selRects.length-1]=r;else selRects=[r];
+      drawSel();updateSel();
+    }
+  }else{
+    const df=p.f-mode.from.f,di=p.i-mode.from.i,key=df+','+di;
+    if(key==mode.key)return;
+    mode.key=key;mode.df=df;mode.di=di;if(df||di)mode.moved=true;
+    drawSel((df||di)?{df,di,ok:!planSel(df,di).err}:undefined);
   }
-});
-$('t').addEventListener('drop',ev=>{
+}
+function startAuto(){stopAuto();autoT=setInterval(()=>{
+  if(!mode||!lastPtr)return;
+  const w=$('wrap'),r=w.getBoundingClientRect(),m=36;let dx=0,dy=0;
+  if(lastPtr.y<r.top+HEADER_H+m)dy=-20;else if(lastPtr.y>r.bottom-m)dy=20;
+  if(lastPtr.x<r.left+W1+W2+W3+m)dx=-20;else if(lastPtr.x>r.right-m)dx=20;
+  if(dx||dy){w.scrollLeft+=dx;w.scrollTop+=dy;onMove(lastPtr.x,lastPtr.y)}
+},40)}
+function stopAuto(){clearInterval(autoT);autoT=null}
+document.addEventListener('mousemove',ev=>{lastPtr={x:ev.clientX,y:ev.clientY};onMove(ev.clientX,ev.clientY)});
+$('t').addEventListener('mousedown',ev=>{
+  if(ev.button!==0||!ev.target.closest)return;
+  const td=ev.target.closest('td.fc');if(!td)return;
   ev.preventDefault();
-  const td=ev.target.closest&&ev.target.closest('td.fc'), d=drag;
-  endDrag();
-  if(!d||!td)return;
-  const r=planDrop(td,d);
-  if(r.err){alert(r.err);return}
-  r.run();
+  const p=cf(td),add=ev.ctrlKey||ev.metaKey;
+  lastPtr={x:ev.clientX,y:ev.clientY};
+  if(add&&ev.altKey&&td.dataset.sc){                         // select a whole Gam series
+    const c=st.cultures.find(x=>x.id==td.dataset.sc);
+    if(c&&c.type=='Gam'){
+      gamSeries(c).forEach(g=>{const q={f:g.flask,i:dayIdx(st0(g))},r=rectOf(q,q);if(!selRects.some(x=>sameRect(x,r)))selRects.push(r)});
+      anchorCell=p;drawSel();updateSel();return;
+    }
+  }
+  if(ev.shiftKey&&anchorCell){                               // extend block from the anchor
+    const r=rectOf(anchorCell,p);
+    if(selRects.length)selRects[selRects.length-1]=r;else selRects.push(r);
+    drawSel();updateSel();return;
+  }
+  if(add){selRects.push(rectOf(p,p));anchorCell=p;mode={k:'sel',add:true,start:p,moved:false};startAuto();return}
+  if(selRects.some(r=>inRect(r,p))&&(td.dataset.sc||td.dataset.ak)){mode={k:'move',from:p,moved:false,df:0,di:0,key:'0,0'};startAuto();return}
+  mode={k:'sel',add:false,start:p,moved:false};startAuto();
 });
-document.addEventListener('dragend',endDrag);
+$('selLayer').addEventListener('mousedown',ev=>{                // drag the edge of the selection to move it
+  if(ev.button!==0||!ev.target.classList.contains('eh'))return;
+  ev.preventDefault();lastPtr={x:ev.clientX,y:ev.clientY};
+  const td=cellFromXY(ev.clientX,ev.clientY);if(!td)return;
+  mode={k:'move',from:cf(td),moved:false,df:0,di:0,key:'0,0',edge:true};startAuto();
+});
+document.addEventListener('mouseup',()=>{
+  if(!mode)return;
+  const m=mode;mode=null;stopAuto();
+  if(m.k=='sel'){
+    if(m.moved)return;
+    if(m.add){                                                    // Cmd/Ctrl+click toggles one cell
+      const r=selRects.pop(),j=selRects.findIndex(x=>sameRect(x,r));
+      if(j>=0)selRects.splice(j,1);else selRects.push(r);
+      drawSel();updateSel();
+    }else{clearSel();anchorCell=m.start;openDlg(m.start.f,dayAt(m.start.i))}
+    return;
+  }
+  drawSel();
+  if(!m.moved||(!m.df&&!m.di)){if(!m.edge){clearSel();anchorCell=m.from;openDlg(m.from.f,dayAt(m.from.i))}return}
+  const pl=planSel(m.df,m.di);
+  if(pl.err){alert(pl.err);return}
+  pl.run();
+});
+
+/* ---------- PIC editing ---------- */
+function picDlg(i){
+  const p=picList()[i],dlg=$('dlg');dlg.style.width='360px';
+  dlg.innerHTML=`<h3>Edit PIC</h3><label>Name <input id="pN" value="${esc(p.name)}"></label>
+   <label>Colour <input type="color" id="pC" value="${esc(p.color)}" style="height:38px;padding:2px"></label>
+   <div id="err"></div><button id="pok">Save</button> <button data-close>Cancel</button>`;
+  dlg.querySelector('[data-close]').onclick=()=>dlg.close();
+  $('pok').onclick=()=>{
+    const nm=$('pN').value.trim(),col=$('pC').value;
+    if(!nm){$('err').textContent='The name cannot be empty.';return}
+    if(picList().some((x,j)=>j!=i&&x.name==nm)){$('err').textContent='Another PIC already has this name.';return}
+    const list=picList().map(x=>({...x})),old=list[i].name;
+    list[i]={name:nm,color:col};st.pics=list;
+    if(old!=nm)st.cultures.forEach(c=>{if(c.pic==old)c.pic=nm});
+    save();render();refreshChips();dlg.close();
+  };
+  if(!dlg.open)dlg.showModal();
+}
+$('chips').addEventListener('click',ev=>{const c=ev.target.closest('.chip');if(c)picDlg(+c.dataset.i)});
 
 /* ---------- dialog pieces ---------- */
 function formHtml(c,isEdit){
@@ -594,7 +766,7 @@ function formHtml(c,isEdit){
   <label>Experiment Number * <input id="fX" list="expList" value="${esc(c.exp)}" placeholder="e.g. 9002"></label>
   <label>Parasite Strain <input id="fSt" value="${esc(c.strain||'')}" placeholder="e.g. mCh-Luc@ef1α"></label>
   <label id="moRow" style="display:${isT?'':'none'}">Mother line * (the parasite line the transfection was done in) <input id="fMo" list="expList" value="${esc(c.mother||'')}" placeholder="Experiment Number of the mother line"></label>
-  <label>PIC * <select id="fP"><option value="">— choose —</option>${PICS.map(p=>`<option value="${esc(p.name)}" ${p.name==c.pic?'selected':''} style="background:${p.color}">${esc(p.name)}</option>`).join('')}</select></label>
+  <label>PIC * <select id="fP"><option value="">— choose —</option>${picList().map(p=>`<option value="${esc(p.name)}" ${p.name==c.pic?'selected':''} style="background:${p.color}">${esc(p.name)}</option>`).join('')}</select></label>
   <label>Notes <input id="fNo" value="${esc(c.notes||'')}" placeholder="e.g. Green-fluorescent"></label>
   <label>Start <input type="date" id="fS" value="${c.start}"></label>
   ${isEdit?'':`<div id="mulRow" style="display:${isG?'':'none'}"><label class="chk"><input type="checkbox" id="fM"> Set multiple Gam setups (one after another, 14 days each)</label>
@@ -626,7 +798,7 @@ function wireForm(isEdit,id){
     refreshMulti();
   };
   g('fT').onchange=upd;g('fS').onchange=upd;
-  g('fX').addEventListener('change',()=>{        // fill in what the lab already knows about this Experiment Number
+  g('fX').addEventListener('change',()=>{
     const i=lineInfo(g('fX').value.trim());
     if(!g('fSt').value&&i.strain)g('fSt').value=i.strain;
     if(!g('fNo').value&&i.notes)g('fNo').value=i.notes;
@@ -723,29 +895,71 @@ function openDlg(f,n,editId){
   if(!dlg.open)dlg.showModal();
 }
 
-$('t').addEventListener('click',ev=>{
-  const td=ev.target.closest('td.fc');
-  if(!td)return;
-  if(ev.shiftKey||ev.metaKey||ev.ctrlKey){toggleSel(td);return}
-  if(ev.altKey){rectSel(td);return}
-  openDlg(+td.dataset.f,+td.dataset.n);
-});
+/* ---------- toolbar ---------- */
 function goToday(){
-  const mon=TODAY-((wd(TODAY)+6)%7);
+  const f=focusDay(), mon=f-((wd(f)+6)%7);
   const r=document.querySelector(`tr[data-n="${mon}"]`), w=$('wrap');
   if(!r){w.scrollTop=mon>D0?w.scrollHeight:0;return}
   w.scrollTop=r.getBoundingClientRect().top-w.getBoundingClientRect().top+w.scrollTop-HEADER_H;
 }
 $('today').onclick=goToday;
-$('more').onclick=()=>{st.weeks+=10;save();render()};
 $('alb').onclick=openAlmanac;
 $('diag').onclick=diagnose;
+
+function switchCal(id){
+  calId=id;try{localStorage.setItem(CALKEY,id)}catch(e){}
+  D0=calStart(id);loadLocal();
+  cloudReady=false;lastSeen=0;selRects=[];anchorCell=null;
+  render();refreshChips();updateSel();goToday();
+  if(useCloud&&firebase.auth().currentUser)startSync();
+}
+async function calDlg(){
+  const dlg=$('dlg');dlg.style.width='420px';
+  dlg.innerHTML='<h3>Change calendar</h3><p>Loading…</p>';
+  if(!dlg.open)dlg.showModal();
+  const ids=new Set(['main',calId]);let note='';
+  try{for(let i=0;i<localStorage.length;i++){const m=(localStorage.key(i)||'').match(/^shakerPlannerV2_(y\d{4})$/);if(m)ids.add(m[1])}}catch(e){}
+  if(useCloud&&firebase.auth().currentUser){
+    try{(await listCalendars()).forEach(x=>ids.add(x))}
+    catch(e){note=`<small>(could not read the list from the cloud: ${esc(e.message)})</small>`}
+  }
+  const list=[...ids].sort((a,b)=>calYear(a)-calYear(b)), ny=Math.max(...list.map(calYear))+1;
+  dlg.innerHTML=`<h3>Change calendar</h3>
+   ${list.map(id=>`<div class="item"><b>Calendar ${calYear(id)}</b> ${id==calId?'<i>(open now)</i>':`<button data-cal="${id}">Open</button>`}</div>`).join('')}${note}
+   <h4>Create a new calendar</h4>
+   <label>Year <input type="number" id="ny" min="2000" max="2100" value="${ny}"></label>
+   <p><small>A new, empty calendar for that whole year. Your PIC names and colours, custom TF actions and Experiment Numbers are copied over; batches are not.</small></p>
+   <div id="err"></div><button id="cok">Create</button> <button data-close>Close</button>`;
+  dlg.querySelector('[data-close]').onclick=()=>dlg.close();
+  dlg.querySelectorAll('[data-cal]').forEach(b=>b.onclick=()=>{switchCal(b.dataset.cal);dlg.close()});
+  $('cok').onclick=()=>{
+    const y=+$('ny').value;
+    if(!(y>=2000&&y<=2100)){$('err').textContent='Enter a year between 2000 and 2100.';return}
+    const id=y==MAIN_YEAR?'main':'y'+y;
+    if(ids.has(id)){switchCal(id);dlg.close();return}
+    if(!confirm(`Create a new empty calendar for ${y}?`))return;
+    const carry={pics:st.pics,actions:st.actions,exps:st.exps};
+    switchCal(id);Object.assign(st,carry);saveLocal();setDirty(true);dlg.close();
+  };
+}
+$('cal').onclick=calDlg;
+
+/* ---------- history ---------- */
+const sortedCultures=()=>[...st.cultures].sort((a,b)=>a.start<b.start?-1:a.start>b.start?1:a.flask-b.flask);
+function exportCsv(){
+  const rows=[['Flask','Experiment Number','Parasite Strain','Type','Mother line','PIC','Start','End','Note']];
+  sortedCultures().forEach(c=>rows.push([c.flask,c.exp,c.strain||'',c.type,c.mother||'',c.pic,c.start,c.actualEnd||c.end,c.noTrans?'Not for transmission':'']));
+  const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),`L4-72-history-${calYear(calId)}-${S(TODAY)}.csv`);
+}
 $('hist').onclick=()=>{
-  const dlg=$('dlg');dlg.style.width='900px';
-  const rows=[...st.cultures].sort((a,b)=>a.start<b.start?-1:1).map(c=>
-    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${esc(c.strain||'')}</td><td>${c.type}</td><td>${esc(c.mother||'')}</td><td>${esc(c.pic)}</td><td>${fmtS(c.start)}</td><td>${fmtS(c.end)}</td><td>${fmtS(c.actualEnd)}</td><td>${c.noTrans?'Not for transmission':''}</td></tr>`).join('');
-  dlg.innerHTML=`<h3>History (all batches)</h3><table class="ht"><tr><th>Flask</th><th>Exp</th><th>Strain</th><th>Type</th><th>Mother</th><th>PIC</th><th>Start</th><th>Planned end</th><th>Actual end</th><th>Note</th></tr>${rows}</table><p><button id="hx">Close</button></p>`;
-  $('hx').onclick=()=>dlg.close();dlg.showModal();
+  const dlg=$('dlg');dlg.style.width='880px';
+  const rows=sortedCultures().map(c=>
+    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${esc(c.strain||'')}</td><td>${c.type}</td><td>${esc(c.mother||'')}</td><td>${esc(c.pic)}</td><td>${fmtS(c.start)}</td><td>${fmtS(c.actualEnd||c.end)}</td><td>${c.noTrans?'Not for transmission':''}</td></tr>`).join('');
+  dlg.innerHTML=`<div class="hhead"><h3>History (all batches)</h3></div>
+   <table class="ht"><tr><th>Flask</th><th>Exp</th><th>Strain</th><th>Type</th><th>Mother</th><th>PIC</th><th>Start</th><th>End</th><th>Note</th></tr>${rows}</table>
+   <div class="hfoot"><button id="hx">Close</button><button id="hcsv">Export .csv</button></div>`;
+  $('hx').onclick=()=>dlg.close();$('hcsv').onclick=exportCsv;dlg.showModal();
 };
 
 /* ---------- export (.zip = backup .json + 12-page PDF) and import ---------- */
@@ -760,15 +974,15 @@ async function exportZip(){
     alert('The export tools did not load (internet needed). Reload the page and try again.');return}
   const btn=$('exp');btn.disabled=true;
   try{
-    const date=S(TODAY), zip=new JSZip(), {jsPDF}=window.jspdf, root=$('pdfroot');
-    zip.file(`L4-72-backup-${date}.json`,JSON.stringify(
-      {format:'l472-shaker',version:2,exportedAt:new Date().toISOString(),state:st},null,1));
+    const date=S(TODAY), yr=calYear(calId), zip=new JSZip(), {jsPDF}=window.jspdf, root=$('pdfroot');
+    zip.file(`L4-72-backup-${yr}-${date}.json`,JSON.stringify(
+      {format:'l472-shaker',version:2,calendar:calId,exportedAt:new Date().toISOString(),state:st},null,1));
     await document.fonts.ready;
     let doc=null;
     for(let m=0;m<12;m++){
       btn.textContent=`Exporting… ${m+1}/12`;
-      root.innerHTML=`<h1 class="ttl">${MONTHS[m]} ${PDF_YEAR}</h1><div class="chiprow">${chipsHtml}</div>`+
-        `<div class="calbox"><table class="cal" style="width:${tableWidth(PDF_W1)}px">${tableHtml(monthDays(PDF_YEAR,m),PDF_W1,false)}</table></div>`;
+      root.innerHTML=`<h1 class="ttl">${MONTHS[m]} ${yr}</h1><div class="chiprow">${chipsHtml()}</div>`+
+        `<div class="calbox"><table class="cal" style="width:${tableWidth(PDF_W1)}px">${tableHtml(monthDays(yr,m),PDF_W1,false,false)}</table></div>`;
       const canvas=await html2canvas(root,{scale:2,backgroundColor:'#ffffff',logging:false,
         windowWidth:root.scrollWidth+60,
         onclone:d=>{const r=d.getElementById('pdfroot');r.style.left='0';r.style.top='0'}});
@@ -777,14 +991,14 @@ async function exportZip(){
       else doc.addPage([w,h],'landscape');
       doc.addImage(canvas.toDataURL('image/png'),'PNG',0,0,w,h);
     }
-    zip.file(`L4-72-calendar-${PDF_YEAR}-${date}.pdf`,doc.output('arraybuffer'));
-    download(await zip.generateAsync({type:'blob'}),`L4-72-export-${date}.zip`);
+    zip.file(`L4-72-calendar-${yr}-${date}.pdf`,doc.output('arraybuffer'));
+    download(await zip.generateAsync({type:'blob'}),`L4-72-export-${yr}-${date}.zip`);
   }catch(e){alert('Export failed: '+(e.message||e))}
   finally{$('pdfroot').innerHTML='';btn.disabled=false;btn.textContent='Export (.zip)'}
 }
 $('exp').onclick=exportZip;
 $('imp').onclick=()=>{
-  if(docRef&&!confirm('Import replaces the calendar for EVERYONE using it. Continue?'))return;
+  if(useCloud&&!confirm('Import replaces the open calendar for EVERYONE using it. Continue?'))return;
   $('file').click();
 };
 $('file').onchange=async e=>{
@@ -799,11 +1013,10 @@ $('file').onchange=async e=>{
       txt=await j.async('string');
     }else txt=await f.text();
     const o=JSON.parse(txt);
-    st=Object.assign(defaults(),o.state||o);normalize();save();render();
+    st=Object.assign(defaults(),o.state||o);normalize();save();render();refreshChips();
   }catch(x){alert('Could not read this file. Use a .zip or .json made by Export.')}
 };
-$('chips').innerHTML=chipsHtml;
-render();goToday();initCloud();
+refreshChips();render();goToday();initCloud();
 </script>
 </body>
 </html>
