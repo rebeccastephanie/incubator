@@ -22,12 +22,14 @@ body{margin:0;font:14px system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-
 .chip{padding:2px 8px;border-radius:4px;color:#000;font-size:12px;margin-right:2px}
 .calbox{border:.5px solid #000;border-radius:12px;padding:5px;background:none}
 #calbox{flex:1;min-height:0;display:flex;flex-direction:column}
-#wrap{flex:1;min-height:0;overflow:auto;position:relative}
+#wrap{flex:1;min-height:0;overflow:auto;position:relative;border-radius:7px}
 #foot{text-align:center;padding:12px 0 2px;font:12px system-ui,"Segoe UI",Arial,sans-serif}
 .cal{border-collapse:separate;border-spacing:0;table-layout:fixed;margin:0 auto}
 th,td{height:var(--rh);padding:0;white-space:nowrap;background:#fff;border:0}
 thead th{position:sticky;top:0;z-index:4;background:#d9d9d9;color:#000;text-align:center;font-weight:700;border-right:2px solid #fff}
 thead th.h{z-index:6;border-right:0}
+thead th.h1{border-top-left-radius:7px}
+thead th:last-child{border-top-right-radius:7px}
 th.h1{left:0}th.h2{left:var(--w1)}th.h3{left:calc(var(--w1) + var(--w2))}
 tbody tr{color:rgba(0,0,0,var(--o,1))}
 td.c1,td.c2,td.c3{position:sticky;z-index:2;background:#fff}
@@ -51,6 +53,9 @@ td.fc i{font-style:normal;position:absolute;overflow:hidden}
 .chiprow{text-align:center;padding:8px 0 16px}
 dialog{border:1px solid #888;border-radius:8px;padding:16px;max-height:92vh;overflow:auto}
 dialog label{display:block;margin:6px 0}dialog input,dialog select{width:100%;padding:3px}
+dialog label.chk{display:flex;align-items:center;gap:6px;white-space:nowrap}
+dialog label.chk input{width:auto}
+.row{display:flex;gap:12px;align-items:flex-end}
 .item{border:1px solid #ddd;margin:6px 0;padding:6px;border-radius:4px;font-size:13px}
 .act{margin-top:6px}.act select,.act input{width:auto;max-width:100%}
 .warn{background:#fff3cd;padding:6px;margin:6px 0;border-radius:4px;font-size:13px}
@@ -109,6 +114,7 @@ const MIN_WEEKS = 53;                // 53 weeks = whole of 2027
 const WORKDAYS = [1,3,5];            // 1=Mon 3=Wed 5=Fri
 const FADE_STEP = 0.15;              // opacity lost per week in the past
 const FADE_MIN  = 0.4;               // lowest opacity (40%)
+const MAX_GAM_CYCLES = 26;           // longest "multiple Gam" chain offered (14 days each)
 
 const PICS = [
   {name:'Shared',          color:'#FFC58A'},  // light orange
@@ -123,22 +129,15 @@ const PICS = [
 ];
 
 const TYPES = {
-  CC:  {title:'CC (asexual culture)', days:70, fixed:false, endLabel:'Terminate'},
+  CC:  {title:'CC (asexual culture)', days:70, fixed:false, endLabel:'Terminated'},
   Gam: {title:'Gam (gametocytes)',    days:14, fixed:true,  endLabel:'Feed mosq.'},
-  TF:  {title:'TF (transfection)',    days:56, fixed:false, endLabel:'End'}
+  TF:  {title:'TF (transfection)',    days:56, fixed:false, endLabel:'Terminated'}
 };
 
-const DEFAULT_ACTIONS = ['+drug (+selection)','+drug (-selection)','-drug','gDNA','Freezing','Sync','FAC-sort','Recovery'];
+const DEFAULT_ACTIONS = ['+drug (+selection)','+drug (-selection)','-drug','gDNA','Freezing','Sync','FAC-sort','Recovery'];  // TF day actions
+const CC_ACTIONS = ['Sync'];                                                                                               // CC day actions
 
-const NOGC='block:Gam → CC is not allowed (contamination risk).';
-const NOTC='block:TF → CC is not allowed.', NOTG='block:TF → Gam is not allowed.';
-const CCTF='warn:CC → TF normally should not happen. Keep a CC backup and give the TF a NEW Experiment Number.';
-const GTF ='warn:Gam → TF is allowed, please double-check.';
-const COMPAT = {
-  CC:  {CC:['ok','ok'], Gam:['ok','warn:CC → Gam normally keeps the same Experiment Number.'], TF:[CCTF,CCTF]},
-  Gam: {CC:[NOGC,NOGC], Gam:['ok','ok'], TF:[GTF,GTF]},
-  TF:  {CC:[NOTC,NOTC], Gam:[NOTG,NOTG], TF:['ok','ok']}
-};
+// Extra rules of your own: return a message to block saving, or '' to allow.
 function customRules(o, others){ return ''; }
 /* ========================================================= */
 
@@ -157,7 +156,7 @@ const fmtS=s=>s?fmt(D(s)):'';
 const wd=n=>new Date(n*864e5).getUTCDay();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const now=new Date(), TODAY=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/864e5;
-const PDF_YEAR=Math.max(2027,now.getFullYear());   // year printed in the PDF
+const PDF_YEAR=Math.max(2027,now.getFullYear());
 const D0=D(FIRST_MONDAY);
 const chipsHtml=PICS.map(p=>`<span class="chip" style="background:${p.color}">${esc(p.name)}</span>`).join('');
 const defaults=()=>({cultures:[],weeks:MIN_WEEKS,exps:[],actions:[],tfa:{},notes:{}});
@@ -167,12 +166,27 @@ try{const x=JSON.parse(localStorage.getItem(KEY));if(x)st=Object.assign(defaults
 normalize();
 
 /* ---------- saving: this browser + shared cloud ---------- */
-let docRef=null, cloudReady=false;
+let docRef=null, cloudReady=false, pending=0, pushT=null;
+const dirtyKey=KEY+'_dirty', seenKey=KEY+'_seen';
+const isDirty=()=>{try{return localStorage.getItem(dirtyKey)=='1'}catch(e){return false}};
+const setDirty=b=>{try{b?localStorage.setItem(dirtyKey,'1'):localStorage.removeItem(dirtyKey)}catch(e){}};
+// first run of this version: treat data already in this browser as "not yet confirmed in the cloud"
+try{if(localStorage.getItem(seenKey)==null){if(st.cultures.length)setDirty(true);localStorage.setItem(seenKey,'1')}}catch(e){}
+const hhmm=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
 const setCloud=t=>{$('cloud').textContent=t};
 const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 function save(){
-  saveLocal();
-  if(docRef&&cloudReady)docRef.set({data:JSON.stringify(st),updated:Date.now()}).catch(e=>setCloud('⚠ Save failed: '+e.code));
+  saveLocal();setDirty(true);
+  if(docRef&&cloudReady)push();
+  else if(docRef)setCloud('⚠ Not connected – changes are only in this browser');
+}
+function push(){
+  pending++;setCloud('☁ Saving…');
+  clearTimeout(pushT);
+  pushT=setTimeout(()=>setCloud('⚠ Not reaching the cloud – changes are only in this browser'),8000);
+  return docRef.set({data:JSON.stringify(st),updated:Date.now()})
+    .then(()=>{pending--;if(!pending){clearTimeout(pushT);setDirty(false);setCloud('☁ Shared & synced · saved '+hhmm())}return true})
+    .catch(e=>{pending--;clearTimeout(pushT);setCloud('⚠ Save failed: '+(e.code||e.message));return false});
 }
 function askLogin(msg){
   const L=$('login');
@@ -187,16 +201,29 @@ function askLogin(msg){
 function initCloud(){
   if(!FIREBASE_CONFIG||typeof firebase=='undefined'){setCloud('Local only (this browser, not shared)');return}
   firebase.initializeApp(FIREBASE_CONFIG);
-  docRef=firebase.firestore().collection('planner').doc('main');
-  firebase.auth().onAuthStateChanged(u=>{
+  const db=firebase.firestore();
+  db.settings({experimentalAutoDetectLongPolling:true});
+  docRef=db.collection('planner').doc('main');
+  setCloud(location.protocol=='file:'?'Connecting… (⚠ you opened the local file; use your github.io address)':'Connecting…');
+  let started=false;
+  firebase.auth().onAuthStateChanged(async u=>{
     if(!u){cloudReady=false;setCloud('Not signed in');askLogin();return}
-    docRef.onSnapshot(snap=>{
-      if(snap.metadata.hasPendingWrites)return;
-      if(snap.exists){
-        try{st=Object.assign(defaults(),JSON.parse(snap.data().data));normalize();saveLocal();render()}catch(e){}
-      }else docRef.set({data:JSON.stringify(st),updated:Date.now()});
-      cloudReady=true;setCloud('☁ Shared & synced');
-    },err=>setCloud('⚠ Sync error: '+err.code));
+    if(started)return;started=true;
+    try{
+      const snap=await docRef.get({source:'server'});
+      if(!snap.exists){ if(!(await push()))return }
+      else{
+        const remote=JSON.parse(snap.data().data);
+        if(isDirty()&&confirm("This browser has changes that were never saved to the shared calendar.\n\nOK = upload THIS browser's version (replaces the shared one)\nCancel = load the shared version (discards this browser's unsaved changes)")){
+          if(!(await push()))return;
+        }else{st=Object.assign(defaults(),remote);normalize();saveLocal();setDirty(false);render()}
+      }
+      cloudReady=true;if(!pending)setCloud('☁ Shared & synced · '+hhmm());
+      docRef.onSnapshot(s=>{
+        if(s.metadata.hasPendingWrites||s.metadata.fromCache||pending||!s.exists)return;
+        try{st=Object.assign(defaults(),JSON.parse(s.data().data));normalize();saveLocal();render();setCloud('☁ Shared & synced · updated '+hhmm())}catch(e){}
+      },err=>setCloud('⚠ Sync error: '+err.code));
+    }catch(e){started=false;setCloud('⚠ Cannot reach the cloud ('+(e.code||e.message)+')')}
   });
 }
 
@@ -206,18 +233,28 @@ const eff=c=>D(c.actualEnd||c.end);
 const mix=(hex,o)=>{const n=parseInt(hex.slice(1),16),f=v=>Math.round(255-(255-v)*o);
   return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`};
 const pc=(c,o=1)=>mix((PICS.find(p=>p.name==c.pic)||{color:'#eeeeee'}).color,o);
-// diagonal split with a thin white line between the two triangles
 const split=(a,b)=>`linear-gradient(to bottom right,${a} 48.3%,#fff 48.3%,#fff 51.7%,${b} 51.7%)`;
-const nextWork=n=>{let m=n+1;while(!WORKDAYS.includes(wd(m)))m++;return m};
 const allActions=()=>[...DEFAULT_ACTIONS,...st.actions];
-
+const endTxt=c=>(c.actualEnd||c.noTrans)?'Terminated':TYPES[c.type].endLabel;
 const tx=(c,n)=>{
   const a=esc(st.tfa[c.id+'|'+n]||'');
-  if(eff(c)==n)return '⏹ '+(c.actualEnd?'Terminated':TYPES[c.type].endLabel)+(a?' · '+a:'');
+  if(eff(c)==n)return '⏹ '+endTxt(c)+(a?' · '+a:'');
   if(st0(c)==n)return esc(c.exp)+' '+c.type+(a?' · '+a:'');
   return a;
 };
-const tip=c=>`${c.type} ${c.exp} | ${c.pic} | ${fmtS(c.start)} → ${fmtS(c.end)}${c.actualEnd?' (terminated '+fmtS(c.actualEnd)+')':''}`;
+const tip=c=>`${c.type} ${c.exp}${c.mother?' (mother '+c.mother+')':''} | ${c.pic} | ${fmtS(c.start)} → ${fmtS(c.end)}${c.actualEnd?' (terminated '+fmtS(c.actualEnd)+')':''}${c.noTrans?' | not for transmission':''}`;
+function fitWeeks(list){const last=Math.max(...list.map(eff));const need=Math.floor((last-D0)/7)+1;if(need>st.weeks)st.weeks=need}
+const purge=c=>{
+  Object.keys(st.tfa).forEach(k=>{if(k.startsWith(c.id+'|'))delete st.tfa[k]});
+  for(let x=st0(c)+1;x<eff(c);x++)delete st.notes[c.flask+'|'+x];
+};
+function gamSeries(c){   // Gams of the same flask, Experiment Number and PIC that follow each other directly
+  const g=st.cultures.filter(x=>x.type=='Gam'&&x.flask==c.flask&&x.exp==c.exp&&x.pic==c.pic).sort((a,b)=>st0(a)-st0(b));
+  let a=g.findIndex(x=>x.id==c.id),b=a;
+  while(a>0&&eff(g[a-1])==st0(g[a]))a--;
+  while(b<g.length-1&&eff(g[b])==st0(g[b+1]))b++;
+  return g.slice(a,b+1);
+}
 
 function cell(f,n,o){
   const cs=st.cultures.filter(c=>c.flask==f);
@@ -233,7 +270,6 @@ function cell(f,n,o){
   return `<td class="${cls}" data-f="${f}" data-n="${n}" style="${bg?'background:'+bg:''}" title="${esc(t)}">${inner}</td>`;
 }
 
-// builds the inside of the table for a list of days (used by the website and by the PDF)
 function tableHtml(days,w1,fade){
   const curWeek=Math.floor((TODAY-((wd(TODAY)+6)%7)-D0)/7);
   const wkOf=n=>Math.floor((n-D0)/7), cnt={};
@@ -275,79 +311,186 @@ function render(){
 })();
 
 /* ---------- validation ---------- */
-function check(o){
+const nextWork=n=>{let m=n+1;while(!WORKDAYS.includes(wd(m)))m++;return m};
+// p ends and x starts in the same flask on the same culture-day
+function sameDay(p,x){
+  if(x.type=='Gam'&&p.type!='TF'&&x.exp==p.exp)return{};
+  if(x.type=='TF'&&p.type!='TF'&&x.mother&&x.mother==p.exp)
+    return{warn:`Same culture-day: ${p.type} ${p.exp} ends and TF ${x.exp} (mother line ${x.mother}) starts in the same flask.`};
+  return{err:`Same culture-day in one flask is only allowed for a Gam with the same Experiment Number, or a TF made from that mother line (with a warning). Conflict: ${p.type} ${p.exp} → ${x.type} ${x.exp}. Use another flask or another day.`};
+}
+function check(o,pool=st.cultures){
   const warn=[];
   if(!o.exp)return{err:'Experiment Number is required.'};
+  if(o.type=='TF'&&!o.mother)return{err:'Mother line is required for a TF (the parasite line the transfection was done in).'};
   if(!o.pic)return{err:'Please choose a PIC.'};
   if(!o.start||!o.end)return{err:'Fill in start and end dates.'};
   const T=TYPES[o.type];
   if(T.fixed)o.end=S(D(o.start)+T.days);
   const s=D(o.start),pe=D(o.end),e=o.actualEnd?D(o.actualEnd):pe;
+  if(s<D0)return{err:'Start is before the first week of the calendar.'};
   if(!WORKDAYS.includes(wd(s)))return{err:'Start must be a Mon, Wed or Fri.'};
   if(!WORKDAYS.includes(wd(pe)))return{err:'End must be a Mon, Wed or Fri.'};
   if(pe<=s)return{err:'End must be after start.'};
   if(o.actualEnd&&(!WORKDAYS.includes(wd(e))||e<=s))return{err:'Actual end must be a Mon/Wed/Fri after the start.'};
-  const others=st.cultures.filter(c=>c.id!=o.id&&c.flask==o.flask);
+  const others=pool.filter(c=>c.id!=o.id&&c.flask==o.flask);
   for(const c of others){
     const a=st0(c),b=eff(c);
     if(s<b&&a<e)return{err:`Flask ${o.flask} is occupied by ${c.type} ${c.exp} (${fmt(a)} → ${fmt(b)}).`};
-    if(c.exp!=o.exp&&s==b)return{err:`Different Experiment Number: it cannot be added on the day ${c.exp} ends. Earliest start in this flask: ${fmt(nextWork(b))} (or use another flask).`};
-    if(c.exp!=o.exp&&e==a)return{err:`Different Experiment Number: ${c.exp} starts the day this batch ends. Leave at least one working day in between.`};
+    for(const sd of [s==b?sameDay(c,o):null, e==a?sameDay(o,c):null]){
+      if(!sd)continue;
+      if(sd.err)return sd;
+      if(sd.warn)warn.push(sd.warn);
+    }
   }
-  const prev=others.filter(c=>eff(c)<=s).sort((a,b)=>eff(b)-eff(a))[0];
-  const next=others.filter(c=>st0(c)>=e).sort((a,b)=>st0(a)-st0(b))[0];
-  const chk=(a,b)=>{
-    const r=COMPAT[a.type][b.type][a.exp==b.exp?0:1], lbl=` (${a.type} ${a.exp} → ${b.type} ${b.exp})`;
-    if(r.startsWith('block:'))return{err:r.slice(6)+lbl};
-    if(r.startsWith('warn:'))warn.push(r.slice(5)+lbl);
-  };
-  let x;
-  if(prev&&(x=chk(prev,o)))return x;
-  if(next&&(x=chk(o,next)))return x;
   const extra=customRules(o,others);if(extra)return{err:extra};
   return{warn};
+}
+// end dates offered for "multiple Gam setups": only chains where every Gam fits
+function chainOptions(b){
+  const out=[],chain=[];
+  if(!b.start||!b.exp||!b.pic)return out;
+  const s0=D(b.start);
+  for(let i=0;i<MAX_GAM_CYCLES;i++){
+    const o={...b,id:'t'+i,type:'Gam',mother:'',actualEnd:'',start:S(s0+14*i),end:S(s0+14*(i+1))};
+    if(check(o,st.cultures.concat(chain)).err)break;
+    chain.push(o);
+    if(i>=1)out.push({k:i+1,end:o.end});
+  }
+  return out;
+}
+
+/* ---------- moving batches ---------- */
+function moveCultures(list,newFlask,delta){
+  const ids=new Set(list.map(c=>c.id)), pool=st.cultures.filter(c=>!ids.has(c.id)), placed=[], warns=[];
+  const moved=list.map(c=>({...c,flask:newFlask,start:S(D(c.start)+delta),end:S(D(c.end)+delta),
+    actualEnd:c.actualEnd?S(D(c.actualEnd)+delta):''}));
+  for(const o of moved){
+    const r=check(o,pool.concat(placed));
+    if(r.err)return{err:r.err};
+    warns.push(...r.warn);placed.push(o);
+  }
+  return{moved,warns};
+}
+function applyMove(list,moved,newFlask,delta){
+  const ids=new Set(list.map(c=>c.id)), tfa={}, notes={};
+  list.forEach(c=>{
+    Object.keys(st.tfa).forEach(k=>{if(k.startsWith(c.id+'|')){const n=+k.split('|')[1];tfa[c.id+'|'+(n+delta)]=st.tfa[k];delete st.tfa[k]}});
+    for(let n=st0(c)+1;n<eff(c);n++){const k=c.flask+'|'+n;
+      if(st.notes[k]!==undefined){notes[newFlask+'|'+(n+delta)]=st.notes[k];delete st.notes[k]}}
+  });
+  moved.forEach(o=>{for(let n=st0(o)+1;n<eff(o);n++)delete st.notes[o.flask+'|'+n]});
+  Object.assign(st.tfa,tfa);Object.assign(st.notes,notes);
+  st.cultures=st.cultures.filter(c=>!ids.has(c.id)).concat(moved);
+  fitWeeks(moved);
+}
+function moveDlg(f,n,id){
+  const dlg=$('dlg'), c=st.cultures.find(x=>x.id==id), ser=c.type=='Gam'?gamSeries(c):[c];
+  let h=`<h3>Move ${esc(c.exp)} ${c.type}</h3><p>The whole batch moves with its TF/CC actions and notes. It only moves where every cell fits.</p>
+   <label>To flask <select id="mF">${[...Array(NFLASKS)].map((_,i)=>`<option ${i+1==c.flask?'selected':''}>${i+1}</option>`).join('')}</select></label>
+   <label>New start date <input type="date" id="mS" value="${c.start}"></label>`;
+  if(ser.length>1)h+=`<label>What to move <select id="mW"><option value="one">Only this Gam (${fmtS(c.start)} → ${fmtS(c.end)})</option>
+   <option value="all">All ${ser.length} Gams of this series (${fmtS(ser[0].start)} → ${fmt(eff(ser[ser.length-1]))})</option></select></label>`;
+  h+=`<div id="err"></div><button id="mok">Move</button> <button data-close>Cancel</button>`;
+  dlg.innerHTML=h;
+  dlg.querySelector('[data-close]').onclick=()=>dlg.close();
+  $('mok').onclick=()=>{
+    const s=$('mS').value, fl=+$('mF').value;
+    if(!s){$('err').textContent='Pick a new start date.';return}
+    const delta=D(s)-st0(c);
+    if(!delta&&fl==c.flask){$('err').textContent='Choose a different flask or date.';return}
+    const list=($('mW')&&$('mW').value=='all')?ser:[c];
+    const r=moveCultures(list,fl,delta);
+    if(r.err){$('err').textContent=r.err;return}
+    if(r.warns.length&&!confirm('⚠ Warnings:\n\n• '+[...new Set(r.warns)].join('\n• ')+'\n\nMove anyway?'))return;
+    applyMove(list,r.moved,fl,delta);save();render();dlg.close();
+  };
+  if(!dlg.open)dlg.showModal();
 }
 
 /* ---------- dialog pieces ---------- */
 function formHtml(c,isEdit){
   const exps=[...new Set([...st.exps,...st.cultures.map(x=>x.exp)])].sort();
+  const isG=c.type=='Gam', isT=c.type=='TF';
   return `<datalist id="expList">${exps.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
   <label>Flask <select id="fF">${[...Array(NFLASKS)].map((_,i)=>`<option ${i+1==c.flask?'selected':''}>${i+1}</option>`).join('')}</select></label>
   <label>Type <select id="fT">${Object.keys(TYPES).map(k=>`<option value="${k}" ${k==c.type?'selected':''}>${TYPES[k].title}</option>`).join('')}</select></label>
   <label>Experiment Number * <input id="fX" list="expList" value="${esc(c.exp)}" placeholder="e.g. 9002"></label>
+  <label id="moRow" style="display:${isT?'':'none'}">Mother line * (the parasite line the transfection was done in) <input id="fMo" list="expList" value="${esc(c.mother||'')}" placeholder="Experiment Number of the mother line"></label>
   <label>PIC * <select id="fP"><option value="">— choose —</option>${PICS.map(p=>`<option value="${esc(p.name)}" ${p.name==c.pic?'selected':''} style="background:${p.color}">${esc(p.name)}</option>`).join('')}</select></label>
   <label>Start <input type="date" id="fS" value="${c.start}"></label>
-  <label>End <input type="date" id="fE" value="${c.end}"></label>
+  ${isEdit?'':`<div id="mulRow" style="display:${isG?'':'none'}"><label class="chk"><input type="checkbox" id="fM"> Set multiple Gam setups (one after another, 14 days each)</label>
+    <label id="mulSel" style="display:none">End date of the last Gam <select id="fL"></select></label></div>`}
+  <div class="row"><label id="endLbl" style="flex:1">End <input type="date" id="fE" value="${c.end}"></label>
+    <label class="chk" id="ntRow" style="display:${isG?'':'none'}"><input type="checkbox" id="fN" ${c.noTrans?'checked':''}> Not for transmission</label></div>
   ${isEdit?`<label>Actual end (only if terminated early) <input type="date" id="fA" value="${c.actualEnd||''}"></label>`:''}
   <div id="err"></div><button id="ok">Save</button> <button data-close>Cancel</button>`;
 }
 function wireForm(isEdit,id){
-  const upd=()=>{const t=$('fT').value,s=$('fS').value;
-    if(s)$('fE').value=S(D(s)+TYPES[t].days);$('fE').readOnly=TYPES[t].fixed};
-  $('fT').onchange=upd;$('fS').onchange=upd;
-  if(isEdit)$('fE').readOnly=TYPES[$('fT').value].fixed;else upd();
-  $('ok').onclick=()=>{
-    const o={id:isEdit?id:Date.now(),flask:+$('fF').value,type:$('fT').value,exp:$('fX').value.trim(),
-      pic:$('fP').value,start:$('fS').value,end:$('fE').value,actualEnd:isEdit?$('fA').value:''};
+  const g=x=>$(x);
+  const multi=()=>!isEdit&&g('fM')&&g('fM').checked&&g('fT').value=='Gam';
+  const refreshMulti=()=>{
+    if(isEdit||!g('mulSel'))return;
+    if(!multi()){g('mulSel').style.display='none';return}
+    const opts=chainOptions({flask:+g('fF').value,exp:g('fX').value.trim(),pic:g('fP').value,start:g('fS').value,noTrans:g('fN').checked});
+    g('fL').innerHTML=opts.length?opts.map(x=>`<option value="${x.k}">${fmt(D(x.end))} · ${x.k} Gam setups</option>`).join('')
+      :'<option value="">(fill in Experiment Number, PIC and start, or there is no room)</option>';
+    g('mulSel').style.display='';
+  };
+  const upd=()=>{
+    const t=g('fT').value,s=g('fS').value;
+    g('moRow').style.display=t=='TF'?'':'none';
+    g('ntRow').style.display=t=='Gam'?'':'none';
+    if(!isEdit)g('mulRow').style.display=t=='Gam'?'':'none';
+    if(s)g('fE').value=S(D(s)+TYPES[t].days);
+    g('fE').readOnly=TYPES[t].fixed;
+    g('endLbl').style.display=multi()?'none':'';
+    refreshMulti();
+  };
+  g('fT').onchange=upd;g('fS').onchange=upd;
+  if(!isEdit){g('fM').onchange=upd;g('fF').onchange=refreshMulti;g('fX').oninput=refreshMulti;g('fP').onchange=refreshMulti;g('fN').onchange=refreshMulti}
+  if(isEdit)g('fE').readOnly=TYPES[g('fT').value].fixed;else upd();
+  const finish=list=>{
+    list.forEach(o=>{if(!st.exps.includes(o.exp))st.exps.push(o.exp)});
+    fitWeeks(list);save();render();$('dlg').close();
+  };
+  g('ok').onclick=()=>{
+    const t=g('fT').value;
+    const base={flask:+g('fF').value,type:t,exp:g('fX').value.trim(),mother:t=='TF'?g('fMo').value.trim():'',
+      pic:g('fP').value,start:g('fS').value,noTrans:t=='Gam'&&g('fN').checked};
+    const fail=m=>{g('err').textContent=m};
+    if(multi()){
+      const k=+g('fL').value;
+      if(!base.start)return fail('Fill in the start date.');
+      if(!k)return fail('Choose an end date for the multiple Gam setups.');
+      const made=[],warns=[],s0=D(base.start);
+      for(let i=0;i<k;i++){
+        const o={...base,id:Date.now()+i,start:S(s0+14*i),end:S(s0+14*(i+1)),actualEnd:''};
+        const r=check(o,st.cultures.concat(made));
+        if(r.err)return fail(r.err);
+        warns.push(...r.warn);made.push(o);
+      }
+      if(warns.length&&!confirm('⚠ Warnings:\n\n• '+[...new Set(warns)].join('\n• ')+'\n\nSave anyway?'))return;
+      st.cultures=st.cultures.concat(made);return finish(made);
+    }
+    const o={...base,id:isEdit?id:Date.now(),end:g('fE').value,actualEnd:isEdit?g('fA').value:''};
     const r=check(o);
-    if(r.err){$('err').textContent=r.err;return}
+    if(r.err)return fail(r.err);
     if(r.warn.length&&!confirm('⚠ Warnings:\n\n• '+r.warn.join('\n• ')+'\n\nSave anyway?'))return;
-    st.cultures=st.cultures.filter(x=>x.id!=o.id).concat(o);
-    if(!st.exps.includes(o.exp))st.exps.push(o.exp);
-    save();render();$('dlg').close();
+    st.cultures=st.cultures.filter(x=>x.id!=o.id).concat(o);finish([o]);
   };
 }
-const actHtml=(c,n)=>{
+const actHtml=(c,n,list,allowNew)=>{
   const cur=st.tfa[c.id+'|'+n]||'';
-  return `<div class="act">TF action on ${fmt(n)}:
-   <select data-act="${c.id}"><option value="">(none)</option>${allActions().map(a=>`<option ${a==cur?'selected':''}>${esc(a)}</option>`).join('')}<option value="__new">➕ Add new action…</option></select>
+  return `<div class="act">${c.type} action on ${fmt(n)}:
+   <select data-act="${c.id}"><option value="">(none)</option>${list.map(a=>`<option ${a==cur?'selected':''}>${esc(a)}</option>`).join('')}${allowNew?'<option value="__new">➕ Add new action…</option>':''}</select>
    <input data-new="${c.id}" placeholder="Type new action" style="display:none"> <button data-sa="${c.id}">Save action</button></div>`;
 };
 const noteHtml=key=>`<div class="warn">⚠ This cell is blocked by a CC/Gam batch. Writing here is allowed but not recommended: it only adds a free-text note and does not change the batch.</div>
   <input id="nt" value="${esc(st.notes[key]||'')}" placeholder="Note (optional)"> <button id="nsv">Save note anyway</button>`;
 
 function openDlg(f,n,editId){
-  const dlg=$('dlg');dlg.style.width='420px';
+  const dlg=$('dlg');dlg.style.width='440px';
   const cs=st.cultures.filter(c=>c.flask==f);
   const touching=cs.filter(c=>st0(c)<=n&&n<=eff(c)).sort((a,b)=>st0(a)-st0(b));
   const active=cs.find(c=>st0(c)<=n&&n<eff(c));
@@ -358,26 +501,28 @@ function openDlg(f,n,editId){
   if(e)h+=formHtml(e,true);
   else{
     for(const c of touching){
-      h+=`<div class="item" style="border-left:8px solid ${pc(c)}"><b>${esc(c.exp)} ${c.type}</b> · ${esc(c.pic)}<br>${fmtS(c.start)} → ${fmtS(c.end)}${c.actualEnd?' (terminated '+fmtS(c.actualEnd)+')':''}<br>`;
-      if(c.type=='TF'||st0(c)==n)h+=`<button data-ed="${c.id}">Edit</button> <button data-del="${c.id}">Delete (cancel)</button>`;
-      else h+=`<small>🔒 Locked. To edit or delete it, click its start cell (${fmtS(c.start)}).</small>`;
-      if(c.type=='TF')h+=actHtml(c,n);
+      const own=c.type=='TF'||st0(c)==n;
+      h+=`<div class="item" style="border-left:8px solid ${pc(c)}"><b>${esc(c.exp)} ${c.type}</b> · ${esc(c.pic)}${c.mother?' · mother line '+esc(c.mother):''}${c.noTrans?' · not for transmission':''}<br>${fmtS(c.start)} → ${fmtS(c.end)}${c.actualEnd?' (terminated '+fmtS(c.actualEnd)+')':''}<br>`;
+      if(own)h+=`<button data-ed="${c.id}">Edit</button> <button data-mv="${c.id}">Move…</button> <button data-del="${c.id}">Delete (cancel)</button>`;
+      else h+=`<small>🔒 Locked. To edit, move or delete it, click its start cell (${fmtS(c.start)}).</small>`;
+      if(c.type=='TF')h+=actHtml(c,n,allActions(),true);
+      else if(c.type=='CC')h+=actHtml(c,n,CC_ACTIONS,false);
       h+='</div>';
     }
     if(blocked)h+=noteHtml(key);
     else if(!active)h+='<h4>New culture</h4>'+formHtml({flask:f,type:ending?ending.type:'CC',exp:ending?ending.exp:'',
-      pic:ending?ending.pic:'',start:S(n),end:'',actualEnd:''},false);
+      pic:ending?ending.pic:'',mother:'',noTrans:false,start:S(n),end:'',actualEnd:''},false);
     if(blocked||active)h+='<p><button data-close>Close</button></p>';
   }
   dlg.innerHTML=h;
   dlg.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>dlg.close());
   if(e)wireForm(true,e.id);else if($('ok'))wireForm(false,null);
   dlg.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>openDlg(f,n,b.dataset.ed));
+  dlg.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>moveDlg(f,n,b.dataset.mv));
   dlg.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
     if(!confirm('Delete (cancel) this batch? Its record will be removed. For a real termination, use Edit → Actual end instead.'))return;
-    const id=b.dataset.del;
-    st.cultures=st.cultures.filter(x=>x.id!=id);
-    Object.keys(st.tfa).forEach(k=>{if(k.startsWith(id+'|'))delete st.tfa[k]});
+    const c=st.cultures.find(x=>x.id==b.dataset.del);
+    purge(c);st.cultures=st.cultures.filter(x=>x.id!=c.id);
     save();render();dlg.close()});
   dlg.querySelectorAll('[data-act]').forEach(s=>s.onchange=()=>
     dlg.querySelector(`[data-new="${s.dataset.act}"]`).style.display=s.value=='__new'?'':'none');
@@ -391,7 +536,7 @@ function openDlg(f,n,editId){
     if(!confirm('⚠ This cell is blocked by a CC/Gam batch. Save the note anyway?'))return;
     const v=$('nt').value.trim();if(v)st.notes[key]=v;else delete st.notes[key];
     save();render();dlg.close()};
-  dlg.showModal();
+  if(!dlg.open)dlg.showModal();
 }
 
 $('t').addEventListener('click',ev=>{
@@ -407,10 +552,10 @@ function goToday(){
 $('today').onclick=goToday;
 $('more').onclick=()=>{st.weeks+=10;save();render()};
 $('hist').onclick=()=>{
-  const dlg=$('dlg');dlg.style.width='700px';
+  const dlg=$('dlg');dlg.style.width='820px';
   const rows=[...st.cultures].sort((a,b)=>a.start<b.start?-1:1).map(c=>
-    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${c.type}</td><td>${esc(c.pic)}</td><td>${fmtS(c.start)}</td><td>${fmtS(c.end)}</td><td>${fmtS(c.actualEnd)}</td></tr>`).join('');
-  dlg.innerHTML=`<h3>History (all batches)</h3><table class="ht"><tr><th>Flask</th><th>Exp</th><th>Type</th><th>PIC</th><th>Start</th><th>Planned end</th><th>Actual end</th></tr>${rows}</table><p><button id="hx">Close</button></p>`;
+    `<tr><td>${c.flask}</td><td>${esc(c.exp)}</td><td>${c.type}</td><td>${esc(c.mother||'')}</td><td>${esc(c.pic)}</td><td>${fmtS(c.start)}</td><td>${fmtS(c.end)}</td><td>${fmtS(c.actualEnd)}</td><td>${c.noTrans?'Not for transmission':''}</td></tr>`).join('');
+  dlg.innerHTML=`<h3>History (all batches)</h3><table class="ht"><tr><th>Flask</th><th>Exp</th><th>Type</th><th>Mother</th><th>PIC</th><th>Start</th><th>Planned end</th><th>Actual end</th><th>Note</th></tr>${rows}</table><p><button id="hx">Close</button></p>`;
   $('hx').onclick=()=>dlg.close();dlg.showModal();
 };
 
@@ -446,9 +591,8 @@ async function exportZip(){
     zip.file(`L4-72-calendar-${PDF_YEAR}-${date}.pdf`,doc.output('arraybuffer'));
     download(await zip.generateAsync({type:'blob'}),`L4-72-export-${date}.zip`);
   }catch(e){alert('Export failed: '+(e.message||e))}
-  finally{root_clear();btn.disabled=false;btn.textContent='Export (.zip)'}
+  finally{$('pdfroot').innerHTML='';btn.disabled=false;btn.textContent='Export (.zip)'}
 }
-function root_clear(){$('pdfroot').innerHTML=''}
 $('exp').onclick=exportZip;
 $('imp').onclick=()=>{
   if(docRef&&!confirm('Import replaces the calendar for EVERYONE using it. Continue?'))return;
