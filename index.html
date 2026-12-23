@@ -1042,6 +1042,148 @@ $('hist').onclick=()=>{
   $('hx').onclick=()=>dlg.close();$('hcsv').onclick=exportCsv;dlg.showModal();
 };
 $('dlg').addEventListener('close',()=>{$('dlg').className=''});
+
+/* ====== VIEW-ONLY FOR VISITORS, SIGN IN TO EDIT ====== */
+function authed(){return !useCloud||!!(typeof firebase!='undefined'&&firebase.auth().currentUser)}
+function needLogin(){
+  if(authed())return false;
+  askLogin('Sign in to edit the calendar. Everyone can view it without signing in. After signing in, click the cell again.');
+  return true;
+}
+function askLogin(msg){
+  const L=$('login');
+  L.innerHTML=`<h3>Lab login</h3><p>${msg||'Enter the lab password.'}</p>
+   <input type="password" id="pw" placeholder="Lab password" style="width:100%;padding:4px">
+   <p><button id="pgo">Sign in</button> <button id="pcx">Cancel</button></p><div id="perr" style="color:#c00"></div>`;
+  const go=()=>firebase.auth().signInWithEmailAndPassword(LAB_EMAIL,$('pw').value)
+    .then(()=>L.close()).catch(e=>{$('perr').textContent='Sign-in failed: '+(e.code||e.message)});
+  $('pgo').onclick=go;$('pcx').onclick=()=>L.close();$('pw').onkeydown=e=>{if(e.key=='Enter')go()};
+  if(!L.open)L.showModal();
+}
+const urlKey=u=>u+(u.includes('?')?'&':'?')+'key='+encodeURIComponent(FIREBASE_CONFIG.apiKey);
+async function fsCall(method,body,id=calId){
+  const u=firebase.auth().currentUser, h={};
+  if(u)h.Authorization='Bearer '+await u.getIdToken();
+  else if(method!=='GET')throw new Error('not signed in');
+  if(body)h['Content-Type']='application/json';
+  const r=await withTimeout(fetch(urlKey(DB_URL()+'/'+id),{method,headers:h,body:body?JSON.stringify(body):undefined}),15000);
+  let j=null;try{j=await r.json()}catch(e){}
+  if(r.ok)return j;
+  const msg=(j&&j.error&&j.error.message)||r.statusText||'error';
+  if(r.status==404&&method=='GET'&&/^Document .* not found/i.test(msg))return null;   // no calendar saved yet
+  const e=new Error('HTTP '+r.status+': '+msg);e.code=r.status;throw e;
+}
+async function listCalendars(){
+  const u=firebase.auth().currentUser, h={};
+  if(u)h.Authorization='Bearer '+await u.getIdToken();
+  const r=await withTimeout(fetch(urlKey(DB_URL()+'?pageSize=100&mask.fieldPaths=updated'),{headers:h}),15000);
+  const j=await r.json();
+  if(!r.ok)throw new Error('HTTP '+r.status+': '+((j.error&&j.error.message)||''));
+  return (j.documents||[]).map(d=>d.name.split('/').pop()).filter(x=>x=='main'||/^y\d{4}$/.test(x));
+}
+function save(){
+  if(useCloud&&!authed()){needLogin();return}
+  saveLocal();setDirty(true);
+  if(useCloud&&cloudReady)push();
+  else if(useCloud)setCloud('⚠ Not connected – changes are only in this browser (click "Cloud check")');
+}
+async function startSync(){
+  if(syncing||!useCloud)return;syncing=true;
+  const u=firebase.auth().currentUser;
+  setCloud('Connecting…');
+  try{
+    const doc=await readDoc();
+    if(!doc){ if(u&&!(await push()))return }
+    else{
+      lastSeen=doc.updated;
+      if(u&&isDirty()&&confirm("This browser has changes that were never saved to the shared calendar.\n\nOK = upload THIS browser's version (replaces the shared one)\nCancel = load the shared version (discards this browser's unsaved changes)")){
+        if(!(await push()))return;
+      }else{
+        st=Object.assign(defaults(),JSON.parse(doc.data));normalize();
+        if(u){saveLocal();setDirty(false)}
+        render();refreshChips();
+      }
+    }
+    cloudReady=true;
+    if(!pending)setCloud(u?'☁ Shared & synced · '+hhmm():'👁 View only · '+hhmm()+' (sign in to edit)');
+    if(!pollT)pollT=setInterval(pollCloud,15000);
+  }catch(e){setCloud('⚠ Cannot reach the cloud ('+e.message+') – click "Cloud check"')}
+  finally{syncing=false}
+}
+async function pollCloud(){
+  if(!cloudReady||pending||syncing||document.hidden||document.querySelector('dialog[open]'))return;
+  const u=firebase.auth().currentUser;
+  try{
+    const doc=await readDoc();
+    if(doc&&doc.updated!==lastSeen&&!pending&&(!u||!isDirty())){
+      lastSeen=doc.updated;
+      st=Object.assign(defaults(),JSON.parse(doc.data));normalize();if(u)saveLocal();render();refreshChips();
+      setCloud((u?'☁ Shared & synced · updated ':'👁 View only · updated ')+hhmm());
+    }else if(!pending&&(!u||!isDirty()))setCloud((u?'☁ Shared & synced · checked ':'👁 View only · checked ')+hhmm()+(u?'':' (sign in to edit)'));
+  }catch(e){setCloud('⚠ Sync problem: '+e.message)}
+}
+function initCloud(){
+  if(!FIREBASE_CONFIG||typeof firebase=='undefined'){setCloud('Local only (this browser, not shared)');return}
+  firebase.initializeApp(FIREBASE_CONFIG);useCloud=true;
+  setCloud('Connecting…');
+  firebase.auth().onAuthStateChanged(u=>{
+    if($('auth'))$('auth').textContent=u?'Sign out':'Sign in to edit';
+    cloudReady=false;startSync();
+  });
+}
+function switchCal(id){
+  calId=id;try{localStorage.setItem(CALKEY,id)}catch(e){}
+  D0=calStart(id);loadLocal();
+  cloudReady=false;lastSeen=0;selRects=[];anchorCell=null;
+  render();refreshChips();updateSel();goToday();
+  if(useCloud)startSync();
+}
+async function calDlg(){
+  const dlg=$('dlg');dlg.style.width='420px';
+  dlg.innerHTML='<h3>Change calendar</h3><p>Loading…</p>';
+  if(!dlg.open)dlg.showModal();
+  const ids=new Set(['main',calId]);let note='';
+  try{for(let i=0;i<localStorage.length;i++){const m=(localStorage.key(i)||'').match(/^shakerPlannerV2_(y\d{4})$/);if(m)ids.add(m[1])}}catch(e){}
+  if(useCloud){
+    try{(await listCalendars()).forEach(x=>ids.add(x))}
+    catch(e){note=`<small>(could not read the list from the cloud: ${esc(e.message)})</small>`}
+  }
+  const list=[...ids].sort((a,b)=>calYear(a)-calYear(b)), ny=Math.max(...list.map(calYear))+1;
+  dlg.innerHTML=`<h3>Change calendar</h3>
+   ${list.map(id=>`<div class="item"><b>Calendar ${calYear(id)}</b> ${id==calId?'<i>(open now)</i>':`<button data-cal="${id}">Open</button>`}</div>`).join('')}${note}
+   ${authed()?`<h4>Create a new calendar</h4>
+   <label>Year <input type="number" id="ny" min="2000" max="2100" value="${ny}"></label>
+   <p><small>A new, empty calendar for that whole year. Your PIC names and colours, custom TF actions and Experiment Numbers are copied over; batches are not.</small></p>
+   <div id="err"></div><button id="cok">Create</button> `:'<p><small>Sign in to create a new calendar.</small></p>'}<button data-close>Close</button>`;
+  dlg.querySelector('[data-close]').onclick=()=>dlg.close();
+  dlg.querySelectorAll('[data-cal]').forEach(b=>b.onclick=()=>{switchCal(b.dataset.cal);dlg.close()});
+  if($('cok'))$('cok').onclick=()=>{
+    const y=+$('ny').value;
+    if(!(y>=2000&&y<=2100)){$('err').textContent='Enter a year between 2000 and 2100.';return}
+    const id=y==MAIN_YEAR?'main':'y'+y;
+    if(ids.has(id)){switchCal(id);dlg.close();return}
+    if(!confirm(`Create a new empty calendar for ${y}?`))return;
+    const carry={pics:st.pics,actions:st.actions,exps:st.exps};
+    switchCal(id);Object.assign(st,carry);saveLocal();setDirty(true);dlg.close();
+  };
+}
+// everything that edits asks for the lab login first
+const _od=openDlg;   openDlg=function(...a){if(needLogin())return;return _od.apply(this,a)};
+const _md=moveDlg;   moveDlg=function(...a){if(needLogin())return;return _md.apply(this,a)};
+const _pd=picDlg;    picDlg=function(...a){if(needLogin())return;return _pd.apply(this,a)};
+const _imp=$('imp').onclick; $('imp').onclick=()=>{if(needLogin())return;_imp()};
+$('t').addEventListener('mousedown',ev=>{       // stops visitors from selecting or dragging
+  if(ev.target.closest&&ev.target.closest('td.fc')&&!authed()){ev.stopPropagation();ev.preventDefault();needLogin()}
+},true);
+(function(){                                     // "Sign in to edit" / "Sign out" button
+  const b=document.createElement('button');b.id='auth';b.textContent='Sign in to edit';
+  b.onclick=()=>{
+    if(!useCloud)return;
+    if(firebase.auth().currentUser)firebase.auth().signOut();
+    else askLogin('Enter the lab password to edit the calendar.');
+  };
+  $('cloud').before(b);
+})();
 </script>
 </body>
 </html>
