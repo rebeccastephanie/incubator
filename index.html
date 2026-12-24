@@ -460,7 +460,8 @@ function render(){
 (function(){
   const a=(href,t,ext)=>`<a href="${esc(href)}"${ext?' target="_blank" rel="noopener noreferrer"':''}>${esc(t)}</a>`;
   $('foot').innerHTML=`Concept by ${esc(FOOTER.concept)} | Created by ${esc(FOOTER.name)}, please contact ${a('mailto:'+FOOTER.email,FOOTER.emailText||FOOTER.email,false)}`+
-    FOOTER.links.map(l=>` | Link to ${a(l.href,l.text,true)}`).join('');
+    FOOTER.links.map(l=>` | Link to ${a(l.href,l.text,true)}`).join('')+
+    ` | My other tools are at <a href="https://parasitologie.s.gy/falcipax" target="_blank" rel="noopener">falci-pax</a>!`;
 })();
   
 /* ---------- almanac ---------- */
